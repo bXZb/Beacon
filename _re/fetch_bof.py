@@ -11,7 +11,7 @@ REPO = "https://api.github.com/repositories/1349826230"
 run_id = sys.argv[1] if len(sys.argv) > 1 else None
 if run_id is None:
     for wf in ["build.yml"]:
-        r = requests.get(f"{REPO}/actions/workflows/{wf}/runs?branch=feat/post-4.9.1&status=success&per_page=1",
+        r = requests.get(f"{REPO}/actions/workflows/{wf}/runs?branch=main&status=success&per_page=1",
                          headers=H, proxies=PROXY, timeout=60).json()
         run_id = r["workflow_runs"][0]["id"]
         break

@@ -11,7 +11,7 @@ HDR = {"Authorization": "Bearer " + TOK, "User-Agent": "beacon-ops"}
 proxy = urllib.request.ProxyHandler({"https": "http://127.0.0.1:10808", "http": "http://127.0.0.1:10808"})
 opener = urllib.request.build_opener(proxy)
 
-branch = sys.argv[1] if len(sys.argv) > 1 else "feat/post-4.9.1"
+branch = sys.argv[1] if len(sys.argv) > 1 else "main"   # feat/post-4.9.1 was folded into main on 2026-12-03
 want = sys.argv[2] if len(sys.argv) > 2 else None
 
 
