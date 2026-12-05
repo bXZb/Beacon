@@ -41,6 +41,11 @@
 #include <windows.h>
 #include <intrin.h>
 
+/* the stack QWORDs the names are built with (windows.h's own QWORD is not
+ * in scope in this translation unit) */
+typedef unsigned long long BW_QWORD;
+#define QWORD BW_QWORD
+
 #if defined(_M_X64)
 typedef unsigned long long BW_PTR;                  /* pointer-sized unsigned */
 #define BW_HOSTS            4
