@@ -132,9 +132,15 @@ static void ** bofpe_resolve(void ** slots, const char * name) {
 	return NULL;
 }
 
-/* the DLL a BOF-PE imports its Beacon API from - any case, as before */
+/* the DLL a BOF-PE imports its Beacon API from - any case, as before. The
+ * hash is a constant of its own: written inside the return expression it is
+ * a call that takes a string literal, and the compiler puts that literal in
+ * the image even where it folds the call (the x64 sleeve of 90bb776 still
+ * carried "beacon.dll" next to the hash table). */
+static constexpr unsigned long long BOFPE_DLL_HASH = BOFPE_HASH("beacon.dll");
+
 static bool bofpe_is_beacon_dll(const char * dllName) {
-	return bofpe_ifnv(dllName, BOFPE_SALT) == BOFPE_HASH("beacon.dll");
+	return bofpe_ifnv(dllName, BOFPE_SALT) == BOFPE_DLL_HASH;
 }
-static_assert(bofpe_ifnv("BEACON.DLL", BOFPE_SALT) == BOFPE_HASH("beacon.dll"), "bofpe_ifnv: the fold does not reach the hash");
-static_assert(bofpe_ifnv("Beacon.Dll", BOFPE_SALT) == BOFPE_HASH("beacon.dll"), "bofpe_ifnv: the fold does not reach the hash");
+static_assert(bofpe_ifnv("BEACON.DLL", BOFPE_SALT) == BOFPE_DLL_HASH, "bofpe_ifnv: the fold does not reach the hash");
+static_assert(bofpe_ifnv("Beacon.Dll", BOFPE_SALT) == BOFPE_DLL_HASH, "bofpe_ifnv: the fold does not reach the hash");

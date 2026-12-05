@@ -9,8 +9,12 @@
 #include "argue.h"
 #include "process.h"
 #include "syscalls.h"
+#include "lit.h"
 
 BOOL execute_program_with_token(PROCESS_CONTEXT * ctx);
+
+/* what a runas failure is reported as */
+LIT(l_fmt_runas, "%s as %s\\%s: %d");
 
 extern HANDLE atoken;
 extern ALTCREDS acreds;
@@ -337,7 +341,11 @@ BOOL runas(char * domain, char * user, char * pass, char * cmdline, DWORD flags,
 		result = TRUE;
 	}
 	else {
-		post_error(0x35, "%s as %s\\%s: %d", cmdline, domain, user, GetLastError());
+		/* the code first, then the format: a public rule keys on it, so it
+		 * is not text in the image (lit.h) */
+		DWORD err = GetLastError();
+		LIT_PUT(fmt, l_fmt_runas);
+		post_error(0x35, fmt, cmdline, domain, user, err);
 		result = FALSE;
 	}
 

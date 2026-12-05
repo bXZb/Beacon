@@ -12,10 +12,16 @@
 #include "commands.h"
 #include "datastore.h"
 #include "track_memory.h"
+#include "lit.h"
 
 static void bi_out(void (*callback)(char * buffer, int length, int type), const char * text) {
 	callback((char *)text, (int)strlen(text), CALLBACK_OUTPUT);
 }
+
+/* the report's words go to the operator as they are, but not out of .rdata (lit.h) */
+LIT(l_bi_head, "beacon_info:\n");
+LIT(l_bi_fmt, "  beacon_ptr=%p version=%x heap_records=%p\n");
+LIT(l_bi_layout, "  beacon memory region sections (label base size protect mask):\n");
 
 void command_beacon_info(char * buffer, int length, void (*callback)(char * buffer, int length, int type)) {
 	BEACON_INFO info;
@@ -25,7 +31,8 @@ void command_beacon_info(char * buffer, int length, void (*callback)(char * buff
 	(void)buffer;
 	(void)length;
 
-	bi_out(callback, "beacon_info:\n");
+	LIT_PUT(t, l_bi_head);
+	bi_out(callback, t);
 
 	/* runtime identity */
 	_snprintf(line, sizeof(line) - 1,
@@ -45,15 +52,16 @@ void command_beacon_info(char * buffer, int length, void (*callback)(char * buff
 	memset(&info, 0, sizeof(info));
 	BeaconInformation(&info);
 
-	_snprintf(line, sizeof(line) - 1,
-		"  beacon_ptr=%p version=%x heap_records=%p\n",
+	LIT_PUT(f, l_bi_fmt);
+	_snprintf(line, sizeof(line) - 1, f,
 		info.beacon_ptr, info.version, info.heap_records);
 	bi_out(callback, line);
 
 	if (info.allocatedMemory.AllocatedMemoryRegions[0].Purpose == AM_PURPOSE_BEACON_MEMORY) {
 		static const char * names[] = { "", "buffer", "peheader", "text", "rdata", "data", "pdata", "reloc" };
 		ALLOCATED_MEMORY_SECTION * sec;
-		bi_out(callback, "  beacon memory region sections (label base size protect mask):\n");
+		LIT_PUT(u, l_bi_layout);
+		bi_out(callback, u);
 		for (i = 0; i < 8; i++) {
 			sec = &info.allocatedMemory.AllocatedMemoryRegions[0].Sections[i];
 			if (sec->BaseAddress == NULL)

@@ -9,6 +9,7 @@
 #include "gargleint.h"
 #include "hostprof.h"
 #include "syscalls.h"
+#include "lit.h"
 
 extern char sleepmask_region[];
 
@@ -137,6 +138,11 @@ volatile unsigned char g_stage_drip[16] = {
 };
 volatile unsigned char *g_stage_drip_pin = g_stage_drip;
 
+/* the key official 4.9 BOFs read the resource through
+ * (BeaconGetValue("bof_res")): the name is theirs, so it stays - but it is
+ * not text in the image (lit.h) */
+LIT(l_kv_bof_res, "bof_res");
+
 void cs49_apply_settings(void) {
 	int n = (int)setting_int(SETTING_DATA_STORE_SIZE);
 	g_syscall_method = (int)setting_int(SETTING_SYSCALL_METHOD);
@@ -147,10 +153,11 @@ void cs49_apply_settings(void) {
 	syscalls_resolve();
 	{
 		char * res = setting_ptr(SETTING_BOF_RESOURCE);
+		LIT_PUT(key, l_kv_bof_res);
 		if (res != NULL && res[0] != '\0')
-			BeaconAddValue("bof_res", res);
+			BeaconAddValue(key, res);
 		else
-			BeaconRemoveValue("bof_res");
+			BeaconRemoveValue(key);
 	}
 }
 

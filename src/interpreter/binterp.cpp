@@ -39,6 +39,7 @@
 #include "../beacon.h"
 #include "../commands.h"
 #include "../track_memory.h"
+#include "../lit.h"
 
 extern "C" {
 #include "picoc.h"
@@ -313,11 +314,22 @@ static void bi_nBeaconArgString(struct ParseState * Parser, struct Value * Retur
 	ReturnValue->Val->Integer = (int)len;
 }
 
+/* the script-side API, as the C the interpreter parses. The names are the
+ * contract with the scripts and the TS; in the image they are not text
+ * (lit.h). The interpreter reads them while it parses an include and keeps
+ * the pointers until then, so they live in xlit_keep()'s memory. */
+LIT(l_proto_print, "int BeaconPrint(int type, char *text);");
+LIT(l_proto_output, "int BeaconOutput(int type, char *data, int len);");
+LIT(l_proto_argint, "int BeaconArgInt(int offset);");
+LIT(l_proto_argstring, "int BeaconArgString(int offset, char *out, int max);");
+LIT(l_inc_beacon, "beacon.h");
+LIT(l_def_dbgprintf, "int DbgPrintf(char *t) { BeaconPrint(0, t); return 0; }\n");
+
 static struct LibraryFunction bi_beacon_funcs[] = {
-	{ bi_nBeaconPrint,     "int BeaconPrint(int type, char *text);" },
-	{ bi_nBeaconOutput,    "int BeaconOutput(int type, char *data, int len);" },
-	{ bi_nBeaconArgInt,    "int BeaconArgInt(int offset);" },
-	{ bi_nBeaconArgString, "int BeaconArgString(int offset, char *out, int max);" },
+	{ bi_nBeaconPrint,     NULL },
+	{ bi_nBeaconOutput,    NULL },
+	{ bi_nBeaconArgInt,    NULL },
+	{ bi_nBeaconArgString, NULL },
 	{ NULL, NULL }
 };
 
@@ -353,10 +365,13 @@ static void bi_msvcrt_setup(Picoc * pc) {
 }
 
 extern "C" void bi_library_init(Picoc * pc) {
-	IncludeRegister(pc, "beacon.h", NULL, &bi_beacon_funcs[0], bi_beacon_defs);
+	bi_beacon_funcs[0].Prototype = xlit_keep(l_proto_print);
+	bi_beacon_funcs[1].Prototype = xlit_keep(l_proto_output);
+	bi_beacon_funcs[2].Prototype = xlit_keep(l_proto_argint);
+	bi_beacon_funcs[3].Prototype = xlit_keep(l_proto_argstring);
+	IncludeRegister(pc, xlit_keep(l_inc_beacon), NULL, &bi_beacon_funcs[0], bi_beacon_defs);
 	IncludeRegister(pc, "windows.h", NULL, NULL, bi_windows_defs);
-	IncludeRegister(pc, "internal.h", NULL, NULL,
-		"int DbgPrintf(char *t) { BeaconPrint(0, t); return 0; }\n");
+	IncludeRegister(pc, "internal.h", NULL, NULL, xlit_keep(l_def_dbgprintf));
 	IncludeRegister(pc, "msvcrt.h", &bi_msvcrt_setup, NULL, NULL);
 }
 
@@ -592,14 +607,17 @@ void bi_putc_raw(char c) {
 	(void)c;
 }
 
+/* what an x86 build answers with: the words stay, the text is not in the image (lit.h) */
+LIT(l_x86_no_vm, "[-] beacon-interpreter: this build is x86; the interpreter VM ships x64-only\n");
+
 extern "C" void bi_library_init(Picoc * pc) {
 	(void)pc;
 }
 
 void command_interpreter(char * buffer, int length, void (*callback)(char * buffer, int length, int type)) {
-	const char * msg = "[-] beacon-interpreter: this build is x86; the interpreter VM ships x64-only\n";
 	(void)buffer; (void)length;
-	callback((char *)msg, (int)strlen(msg), CALLBACK_OUTPUT);
+	LIT_PUT(t, l_x86_no_vm);
+	callback(t, LIT_LEN(l_x86_no_vm), CALLBACK_OUTPUT);
 }
 
 #endif

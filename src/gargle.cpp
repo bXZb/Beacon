@@ -31,7 +31,12 @@ static void setup_trampoline2() {
  * sleepmask BOF path - the 4.9 Arsenal Kit contract
  * sleep_mask(parms, pSleep, time) driven by conv=1 in boff.cpp. Resolved
  * dynamically (GetModuleHandleA/GetProcAddress are already static imports
- * via sleepmask_gen3's g3_init) so the import table stays untouched. */
+ * via sleepmask_gen3's g3_init) so the import table stays untouched.
+ *
+ * KDEBUG builds only, since 2026-12-06 (raw-first step 2): the name of the
+ * knob was 20 bytes of plain text in .rdata of every release payload, for a
+ * switch that exists for the test bench (tsboot_run/p3_sleepmask_kit.py). */
+#if defined(KDEBUG)
 static int kit_path_forced(void) {
 	HMODULE k32;
 	DWORD (WINAPI * pGetEnv)(LPCSTR, LPSTR, DWORD);
@@ -44,6 +49,9 @@ static int kit_path_forced(void) {
 		return 0;
 	return pGetEnv("BEACON_SLEEPMASK_KIT", buf, sizeof(buf)) > 0 && buf[0] == '1';
 }
+#else
+#define kit_path_forced() 0
+#endif
 
 #if defined(_M_X64)
 /* ---- the 4.10+ user sleepmask (arsenal-kit contract) ----

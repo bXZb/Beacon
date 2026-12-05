@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <setjmp.h>
+#include "../lit.h"
 
 extern "C" {
 #include "picoc.h"
@@ -33,6 +34,10 @@ extern void bi_putc_raw(char c);
 
 static FILE bi_fake_stdout; /* identity only: IOFILE is FILE*, we never let
                              * anything dereference it as a real stream */
+
+/* what a script that includes something else is told: the words stay, the
+ * text is not in the image (lit.h) */
+LIT(l_inc_unavailable, "beacon-interpreter: include '%s' is not available (supported: beacon.h, windows.h, internal.h, stdlib.h, string.h, ctype.h, math.h, time.h, errno.h, stdbool.h)");
 
 extern "C" {
 
@@ -77,10 +82,8 @@ void PlatformPutc(unsigned char OutCh, union OutputStreamInfo *Stream)
  * Anything else is a script error. */
 char *PlatformReadFile(Picoc *pc, const char *FileName)
 {
-    ProgramFailNoParser(pc, "beacon-interpreter: include '%s' is not available "
-                            "(supported: beacon.h, windows.h, internal.h, stdlib.h, "
-                            "string.h, ctype.h, math.h, time.h, errno.h, stdbool.h)",
-                        FileName);
+    LIT_PUT(f, l_inc_unavailable);
+    ProgramFailNoParser(pc, f, FileName);
     return NULL;
 }
 

@@ -52,6 +52,7 @@
 #include "commands.h"
 #include "hostprof.h"
 #include "hostcfg.h"
+#include "lit.h"
 
 #define HC_MAX_HOSTS   32   /* official cap */
 #define HC_HOST_LEN    128
@@ -297,6 +298,16 @@ void command_host_config(char * buffer, int length, void (*callback)(char * buff
 	static char scratch[1024];
 	char msg[256];
 
+	/* the command's words go to the operator as they are, but not out of
+	 * .rdata (lit.h) - and the lengths are no longer typed by hand: all six
+	 * were off by one to three bytes (one cut two short) */
+	LIT(l_cfg_info, "beacon_config host info:\n");
+	LIT(l_cfg_profiles, "beacon_config host profiles (pre-configured, read-only):\n");
+	LIT(l_cfg_noprofiles, "  (no Host Profiles baked into this payload)\n");
+	LIT(l_cfg_missing, "[-] beacon_config: missing operand\n");
+	LIT(l_cfg_fromto, "[-] beacon_config: host update needs from and to\n");
+	LIT(l_cfg_unknown, "[-] beacon_config: unknown verb\n");
+
 	/* first verb seeds the overlay from the baked host list so `info`
 	 * starts from the payload's configured hosts */
 	if (hc_n == 0)
@@ -309,7 +320,8 @@ void command_host_config(char * buffer, int length, void (*callback)(char * buff
 	case 0: { /* info */
 		char line[512];
 		int i;
-		callback("beacon_config host info:\n", 26, CALLBACK_OUTPUT);
+		LIT_PUT(t, l_cfg_info);
+		callback(t, LIT_LEN(l_cfg_info), CALLBACK_OUTPUT);
 		for (i = 0; i < hc_n; i++) {
 			_snprintf(line, sizeof(line) - 1,
 				"  %-40s uri %-28s %s checks=%u fails=%u\n",
@@ -328,7 +340,8 @@ void command_host_config(char * buffer, int length, void (*callback)(char * buff
 		char line[512];
 		int i;
 		int n = hostprof_count();
-		callback("beacon_config host profiles (pre-configured, read-only):\n", 59, CALLBACK_OUTPUT);
+		LIT_PUT(t, l_cfg_profiles);
+		callback(t, LIT_LEN(l_cfg_profiles), CALLBACK_OUTPUT);
 		for (i = 0; i < n; i++) {
 			const char * h  = hostprof_host_at(i);
 			const char * gu = hostprof_get_uri_at(i);
@@ -338,7 +351,8 @@ void command_host_config(char * buffer, int length, void (*callback)(char * buff
 			callback(line, (int)strlen(line), CALLBACK_OUTPUT);
 		}
 		if (n == 0)
-			callback("  (no Host Profiles baked into this payload)\n", 48, CALLBACK_OUTPUT);
+			LIT_PUT(t, l_cfg_noprofiles);
+			callback(t, LIT_LEN(l_cfg_noprofiles), CALLBACK_OUTPUT);
 		return;
 	}
 	case 8: /* failover_notification get */
@@ -357,7 +371,8 @@ void command_host_config(char * buffer, int length, void (*callback)(char * buff
 	}
 
 	if (hc_arg(&parser, s1, sizeof(s1)) == NULL) {
-		callback("[-] beacon_config: missing operand\n", 36, CALLBACK_OUTPUT);
+		LIT_PUT(t, l_cfg_missing);
+		callback(t, LIT_LEN(l_cfg_missing), CALLBACK_OUTPUT);
 		return;
 	}
 
@@ -397,7 +412,8 @@ void command_host_config(char * buffer, int length, void (*callback)(char * buff
 		hc_list from, to, tours;
 		int i, moved = 0;
 		if (hc_arg(&parser, s2, sizeof(s2)) == NULL) {
-			callback("[-] beacon_config: host update needs from and to\n", 47, CALLBACK_OUTPUT);
+			LIT_PUT(t, l_cfg_fromto);
+			callback(t, LIT_LEN(l_cfg_fromto), CALLBACK_OUTPUT);
 			return;
 		}
 		hc_arg(&parser, s3, sizeof(s3)); /* tours optional */
@@ -492,7 +508,8 @@ void command_host_config(char * buffer, int length, void (*callback)(char * buff
 		break;
 	}
 	default:
-		callback("[-] beacon_config: unknown verb\n", 33, CALLBACK_OUTPUT);
+		LIT_PUT(t, l_cfg_unknown);
+		callback(t, LIT_LEN(l_cfg_unknown), CALLBACK_OUTPUT);
 		return;
 	}
 }

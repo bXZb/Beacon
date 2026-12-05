@@ -66,8 +66,16 @@ void gate_spoof_recovery(void);                     /* asm PROC - bare symbol */
 #endif
 
 /* C-58: spoof-execution probe (called from gate_spoof_recovery in the
- * asm; its body is a KD trace, so in a release build the probe is an empty function) */
+ * asm; its body is a KD trace, so in a release build the probe is an empty
+ * function). gate_spoof.asm loads this address before it calls the probe,
+ * so the symbol has to exist in every build - but only a KDEBUG build has a
+ * trace to write, and the release payload carried the tag of one it cannot.
+ * The name stays extern "C" for the asm either way. */
+#if defined(KDEBUG)
 extern "C" const char gate_spoof_probe_tag[] = "gate: spoof exec fn=";
+#else
+extern "C" const char gate_spoof_probe_tag = 0;
+#endif
 extern "C" void gate_spoof_probe(unsigned long long fn);
 
 #if defined(_M_X64)
