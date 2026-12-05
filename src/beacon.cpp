@@ -13,10 +13,20 @@
 #include "track_memory.h"
 #include "hostcfg.h"
 #include "buildstamp.h"
+#if defined(KDEBUG)
 /* build identity (C-26): greppable in the raw dll/exe bytes - the test
  * pipeline proves which commit a beacon came from (stale-slot forensics).
- * non-const volatile = the linker cannot strip it. */
+ * non-const volatile = the linker cannot strip it.
+ *
+ * KDEBUG builds only, since 2026-12-06 (raw-first step 2). The string is
+ * "bstamp:<commit>:<utc build time>:<ci run id>" and it sat in .data of
+ * every x64 release payload: a plain statement of what the binary is and
+ * when it was built. A release build is tied to its commit by provenance
+ * instead - the CI artifact digest and a per-file hash manifest
+ * (_re/ci_fetch.py), and tools/deploy_beacon.py matches a .text fingerprint
+ * of the build when it needs to recognise a baked copy. */
 volatile char g_buildstamp[] = BUILDSTAMP_STRING;
+#endif
 
 #define MAX_GET setting_int(SETTING_MAXGET)
 
