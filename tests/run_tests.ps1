@@ -29,6 +29,7 @@ $sources = @(
     'tests/test_bofwin.cpp',
     'tests/test_gate_stubs.cpp',
     'tests/test_rotation.cpp',
+    'tests/test_bofpe_names.cpp',
     'src/parse.cpp',
     'src/bformat.cpp',
     'src/settings.cpp',
