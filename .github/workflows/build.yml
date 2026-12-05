@@ -18,9 +18,10 @@ jobs:
 
       - name: Generate buildstamp header (C-26 build identity)
         shell: pwsh
-        # Greppable build identity: every produced dll/exe carries
-        # "bstamp:<sha7>:<utc>:<runid>" so the test pipeline can prove which
-        # commit a binary came from (the stale-rl0k-slot misdiagnosis class).
+        # Greppable build identity: a KDEBUG build carries
+        # "bstamp:<sha7>:<utc>:<runid>" (src/beacon.cpp). Release builds
+        # carry no stamp since 2026-12-06 - they are tied to the commit by
+        # the run and its artifact digests (_re/ci_fetch.py manifest).
         run: |
           $sha = $env:GITHUB_SHA.Substring(0, 7)
           $utc = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
@@ -218,6 +219,13 @@ jobs:
         run: |
           $dll = Get-Item "x64/Release/${{ matrix.project }}.x64.dll"
           "$($dll.Name) = $($dll.Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          # SizeOfImage decides which system DLLs can host the image
+          # (udrl/ReflectiveLoader.c); it was 0x3D3000 while the UDC2
+          # scratch buffers were static.
+          $b = [IO.File]::ReadAllBytes($dll.FullName)
+          $lf = [BitConverter]::ToInt32($b, 0x3C)
+          $soi = [BitConverter]::ToUInt32($b, $lf + 24 + 56)
+          "$($dll.Name) SizeOfImage = 0x$($soi.ToString('x')) ($soi)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       # stageless 形状冒烟：blob 补丁 → LoadLibrary → 导出验证 → 干净卸载
       - name: Load smoke (beacon variant only)
@@ -314,30 +322,54 @@ jobs:
             tests/_build/sleepmask410.x64.o
             tests/_build/sleepmask410_big.x64.o
 
-  udrl-x64:
-    name: udrl x64 object (Phase 4 loader)
+  # 2026-12-06: one source (udrl/ReflectiveLoader.c) builds the loader for
+  # both architectures. x86 until now had no loader of ours at all, so an
+  # x86 export shipped the official 4.9.1 one. The object is what the team
+  # server bakes into every payload (BeaconRDLL, 2026-12-06) and what the
+  # BEACON_RDLL_GENERATE hook gets, so the job checks it against that
+  # extraction's contract instead of only compiling it.
+  udrl:
+    name: udrl ${{ matrix.arch }} object (reflective loader)
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup MSVC (x64)
+      - name: Setup MSVC (${{ matrix.arch }})
         uses: ilammy/msvc-dev-cmd@v1
         with:
-          arch: x64
+          arch: ${{ matrix.arch }}
 
       - name: Compile UDRL object
         shell: pwsh
         # /GS- (no security cookie reference - the COFF must be free of
-        # external symbols for the client's extract_reflective_loader),
-        # /Zl (no default library record)
+        # external symbols for the team server's loader extraction),
+        # /Zl (no default library record). The 4.9 Beacon User Data buffer
+        # is x64 only: its contract layout is the 64-bit one.
         run: |
           New-Item -ItemType Directory -Force -Path udrl\_build | Out-Null
-          & cl /nologo /W3 /O2 /GS- /Zl /Gy- /DBW_UDRL_USER_DATA_DELIVER=1 /c /Fo:udrl\_build\ReflectiveLoader.x64.o udrl\ReflectiveLoader.c
-          if ($LASTEXITCODE -ne 0) { throw "udrl build failed" }
-          Get-Item udrl\_build\ReflectiveLoader.x64.o | Select-Object Name,Length
+          $ud = if ('${{ matrix.arch }}' -eq 'x64') { '/DBW_UDRL_USER_DATA_DELIVER=1' } else { '' }
+          & cl /nologo /W3 /O2 /GS- /Zl /Gy- $ud /c /Fo:udrl\_build\ReflectiveLoader.${{ matrix.arch }}.o udrl\ReflectiveLoader.c
+          if ($LASTEXITCODE -ne 0) { throw "udrl ${{ matrix.arch }} build failed" }
+          Get-Item udrl\_build\ReflectiveLoader.${{ matrix.arch }}.o | Select-Object Name,Length
+
+      - name: Check the object against the team server's extraction contract
+        shell: pwsh
+        # udrl/check_object.py repeats what the team server does to the
+        # object (pe/OBJExecutableSimple): which section it takes and which
+        # relocations it can fix. The MSVC build of 2026-11-22 carried a
+        # reloc to the CRT's __isa_available and would have been rejected -
+        # it compiled fine and was unusable. This step makes that a red build.
+        run: |
+          python udrl/check_object.py udrl\_build\ReflectiveLoader.${{ matrix.arch }}.o --arch ${{ matrix.arch }}
+          if ($LASTEXITCODE -ne 0) { throw "check_object.py rejected the ${{ matrix.arch }} object" }
 
       # P4-3: our own EXE artifact template (no-jar-coupling delivery)
       - name: Link host EXE template
+        if: matrix.arch == 'x64'
         shell: pwsh
         run: |
           & cl /nologo /W3 /O1 /GS- /MT /c /Fo:udrl\_build\hostexe.obj udrl\hostexe.c
@@ -349,15 +381,16 @@ jobs:
       - name: Report size
         shell: pwsh
         run: |
-          $o = Get-Item "udrl\_build\ReflectiveLoader.x64.o"
-          "udrl object = $($o.Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          $o = Get-Item "udrl\_build\ReflectiveLoader.${{ matrix.arch }}.o"
+          "udrl ${{ matrix.arch }} object = $($o.Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: udrl-x64
+          name: udrl-${{ matrix.arch }}
+          # the host template is x64 only; on the x86 leg its line just matches nothing
           path: |
-            udrl\_build\ReflectiveLoader.x64.o
+            udrl\_build\ReflectiveLoader.${{ matrix.arch }}.o
             udrl\_build\host_template_x64.exe
 
   covertvpn-v2:
@@ -515,6 +548,10 @@ jobs:
         run: |
           $dll = Get-Item "Win32/Release/beacon.dll"
           "$($dll.Name) = $($dll.Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          $b = [IO.File]::ReadAllBytes($dll.FullName)
+          $lf = [BitConverter]::ToInt32($b, 0x3C)
+          $soi = [BitConverter]::ToUInt32($b, $lf + 24 + 56)
+          "$($dll.Name) SizeOfImage = 0x$($soi.ToString('x')) ($soi)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
