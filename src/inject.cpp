@@ -121,7 +121,7 @@ BOOL inject_process_execute(INJECTCONTEXT * context, char * ptr, int offset, voi
 						return TRUE;
 				}
 				else {
-					spawn_log("obf: FAIL hint unresolved", (long)opcode);
+					KD("obf: FAIL hint unresolved", (long)opcode);
 				}
 			}
 #endif
@@ -192,7 +192,7 @@ BOOL inject_process_execute(INJECTCONTEXT * context, char * ptr, int offset, voi
 void __inject_process_logic(INJECTCONTEXT * context, char * buffer, int length, int offset, void * parameter) {
 	void * ptr;
 
-	spawn_log("inject_logic: entry len=", (long)length);
+	KD("inject_logic: entry len=", (long)length);
 	/* mirror the data */
 	if (context->samePid) {
 		ptr = local_mirror_data(buffer, length);
@@ -202,26 +202,26 @@ void __inject_process_logic(INJECTCONTEXT * context, char * buffer, int length, 
 	}
 
 	if (ptr == NULL) {
-		spawn_log("inject_logic: mirror FAILED", 0x7fffffff);
+		KD("inject_logic: mirror FAILED", 0x7fffffff);
 		return;
 	}
-	spawn_log("inject_logic: mirror ok ptr=", (long)(long long)ptr);
+	KD("inject_logic: mirror ok ptr=", (long)(long long)ptr);
 
 #ifdef INJECT_PREEXEC_PAUSE
 	/* observability window: lets an external snapshot tool read the mirrored
 	 * payload before the thread is created (vncdll host-death forensics) */
 	{
-		spawn_log("inject_logic: preexec pause", 0x7fffffff);
+		KD("inject_logic: preexec pause", 0x7fffffff);
 		Sleep(3000);
 	}
 #endif
 
 	/* call our logic to execute code */
 	if (inject_process_execute(context, (char *)ptr, offset, parameter)) {
-		spawn_log("inject_logic: execute ok", 0x7fffffff);
+		KD("inject_logic: execute ok", 0x7fffffff);
 		return;
 	}
-	spawn_log("inject_logic: execute FAILED err=", (long)GetLastError()); /* TODO: what happens to ptr? From what I can see the allocated memory is lost as well as the handle to the thread. local - uses VirtualAlloc remote - uses VirtualAlloc or NTMAPVIEWOFSECTION */
+	KD("inject_logic: execute FAILED err=", (long)GetLastError()); /* TODO: what happens to ptr? From what I can see the allocated memory is lost as well as the handle to the thread. local - uses VirtualAlloc remote - uses VirtualAlloc or NTMAPVIEWOFSECTION */
 
 	/* post an error staging PI failed... not 0x20 though */
 	post_error_dd(0x48, context->pid, GetLastError());
@@ -260,14 +260,14 @@ void inject_process_logic(PROCESS_INFORMATION * pi, HANDLE hProcess, DWORD pid, 
 	int           field = 0;
 	INJECTCONTEXT context;
 
-	spawn_log("ipl: entry len=", (long)length);
+	KD("ipl: entry len=", (long)length);
 	/* populate our context to avoid the need for other functions to figure out the same crap */
 	populate_inject_context(&context, pi, hProcess, pid);
-	spawn_log("ipl: ctx populated sameArch=", (long)context.sameArch);
+	KD("ipl: ctx populated sameArch=", (long)context.sameArch);
 
 	/* if we're a smart inject DLL, act on it */
 	SetupSmartInject(&context, buffer, length);
-	spawn_log("ipl: post-smartinject", 0x7fffffff);
+	KD("ipl: post-smartinject", 0x7fffffff);
 
 	/* figure out which transform we want to apply. I know this is ugly */
 	if (context.targetArch == INJECT_ARCH_X64)
@@ -282,18 +282,18 @@ void inject_process_logic(PROCESS_INFORMATION * pi, HANDLE hProcess, DWORD pid, 
 	appendl = data_int(&parser);
 	append = data_ptr(&parser, appendl);
 
-	spawn_log("ipl: transforms pre=", (long)prependl);
-	spawn_log("ipl: transforms app=", (long)appendl);
+	KD("ipl: transforms pre=", (long)prependl);
+	KD("ipl: transforms app=", (long)appendl);
 	/* handle copying our parameter to the remote process, please */
 	if (plen > 0)
 		rparameter = remote_mirror_data(&context, (char *)parameter, plen);
 	else
 		rparameter = NULL;
-	spawn_log("ipl: rparam=", (long)(long long)(size_t)rparameter);
+	KD("ipl: rparam=", (long)(long long)(size_t)rparameter);
 
 	/* easiest case, nothing needs to happen. Pass the data on as needed */
 	if (prependl == 0 && appendl == 0) {
-		spawn_log("ipl: calling __inj plain", 0x7fffffff);
+		KD("ipl: calling __inj plain", 0x7fffffff);
 		__inject_process_logic(&context, buffer, length, offset, rparameter);
 		return;
 	}
@@ -306,7 +306,7 @@ void inject_process_logic(PROCESS_INFORMATION * pi, HANDLE hProcess, DWORD pid, 
 	offset += prependl;
 
 	/* kick off our process inject call */
-	spawn_log("ipl: calling __inj transformed", 0x7fffffff);
+	KD("ipl: calling __inj transformed", 0x7fffffff);
 	__inject_process_logic(&context, bformat_string(&tbuffer), bformat_length(&tbuffer), offset, rparameter);
 
 	/* free everything */

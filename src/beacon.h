@@ -4,19 +4,24 @@
  * Release (default): every K-trace sink compiles to nothing - no file
  * writes, no IOCs. Debug variant (build.ps1 -ExtraProperties
  * BeaconKDebug=true) revives the four C:\\Users\\Public trace sinks for
- * bring-up battles. Call sites stay untouched: KD/KDF are no-ops
- * in release. */
+ * bring-up battles. Call sites go through the KD / KDF / KDGEN3 macros
+ * (spawn_trace.h defines KD as well): no-ops in release, so neither the
+ * call nor its label string is compiled in. */
 #if defined(KDEBUG)
 extern "C" {
 void spawn_log(const char * msg, long v);
 void boftrace(const char * fmt, ...);
 void gen3_trace(const char * msg);
 }
-#  define KD(tag, v)      spawn_log((tag), (long)(v))
+#  ifndef KD
+#    define KD(tag, v)  spawn_log((tag), (long)(v))
+#  endif
 #  define KDF(...)        boftrace(__VA_ARGS__)
 #  define KDGEN3(msg)     gen3_trace(msg)
 #else
-#  define KD(tag, v)      ((void)0)
+#  ifndef KD
+#    define KD(tag, v)  ((void)0)
+#  endif
 #  define KDF(...)        ((void)0)
 #  define KDGEN3(msg)     ((void)0)
 #endif

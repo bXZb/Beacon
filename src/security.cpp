@@ -44,8 +44,8 @@ static unsigned int lastcounter = 0;
 
 /* decrypt the specified stuff */
 int security_decrypt(char * ciphertext, int length) {
-	spawn_log("secdec len=", length);
-	if (ciphertext == NULL) spawn_log("secdec CT-NULL", 0x7fffffff);
+	KD("secdec len=", length);
+	if (ciphertext == NULL) KD("secdec CT-NULL", 0x7fffffff);
 	int check;
 	char * plaintext;
 	char unsigned hmac_bytes[HMAC_SIZE];

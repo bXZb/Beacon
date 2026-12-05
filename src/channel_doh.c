@@ -49,14 +49,14 @@ static BOOL doh_init(void) {
 	char * server = setting_ptr(SETTING_DOH_SERVER);
 
 	if (doh_ready_checked) {
-		spawn_log("doh init cached ready=", (long)doh_ready);
+		KD("doh init cached ready=", (long)doh_ready);
 		return doh_ready;
 	}
 	doh_ready_checked = TRUE;
 
-	spawn_log("doh init entered", 0x7fffffff);
+	KD("doh init entered", 0x7fffffff);
 	if (server == NULL || strlen(server) < 8) {
-		spawn_log("doh init fail: server empty", 0x7fffffff);
+		KD("doh init fail: server empty", 0x7fffffff);
 		return FALSE;
 	}
 	lstrcpynA(url, server, sizeof(url) - 1);
@@ -270,7 +270,7 @@ static int doh_exchange(unsigned char * query, int qlen,
 	DWORD flags = 0;
 
 	if (!doh_wininet()) {
-		spawn_log("doh exch fail: wininet load", 0x7fffffff);
+		KD("doh exch fail: wininet load", 0x7fffffff);
 		return -1;
 	}
 
@@ -289,7 +289,7 @@ static int doh_exchange(unsigned char * query, int qlen,
 	if (verb[0] == 'G' || verb[0] == 'g') {
 		int blen = doh_base64url(query, qlen, b64, (int)sizeof(b64));
 		if (blen <= 0) {
-			spawn_log("doh exch base64url fail", 0x7fffffff);
+			KD("doh exch base64url fail", 0x7fffffff);
 			return -1;
 		}
 		_snprintf(pathbuf, sizeof(pathbuf) - 1, "%s%sdns=%s",
@@ -318,19 +318,19 @@ static int doh_exchange(unsigned char * query, int qlen,
 		}
 	}
 	if (session == NULL) {
-		spawn_log("doh exch InternetOpen gle=", (long)GetLastError());
+		KD("doh exch InternetOpen gle=", (long)GetLastError());
 		goto done;
 	}
 	connect = WI.InternetConnectA(session, doh_host, doh_port, NULL, NULL,
 	                               INTERNET_SERVICE_HTTP, 0, 0);
 	if (connect == NULL) {
-		spawn_log("doh exch InternetConnect gle=", (long)GetLastError());
+		KD("doh exch InternetConnect gle=", (long)GetLastError());
 		goto done;
 	}
 	request = WI.HttpOpenRequestA(connect, verb, path, NULL, NULL,
 	                               acceptTypes, flags, 0);
 	if (request == NULL) {
-		spawn_log("doh exch HttpOpenRequest gle=", (long)GetLastError());
+		KD("doh exch HttpOpenRequest gle=", (long)GetLastError());
 		goto done;
 	}
 	WI.InternetSetOptionA(request, INTERNET_OPTION_SECURITY_FLAGS,
@@ -347,7 +347,7 @@ static int doh_exchange(unsigned char * query, int qlen,
 
 	if (!WI.HttpSendRequestA(request, headers, (DWORD)-1L,
 	                         use_get ? NULL : query, use_get ? 0 : qlen)) {
-		spawn_log("doh exch SendRequest gle=", (long)GetLastError());
+		KD("doh exch SendRequest gle=", (long)GetLastError());
 		goto done;
 	}
 
@@ -357,11 +357,11 @@ static int doh_exchange(unsigned char * query, int qlen,
 		if (!WI.HttpQueryInfoA(request,
 		               HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER,
 		               code, &len, NULL)) {
-			spawn_log("doh exch QueryInfo gle=", (long)GetLastError());
+			KD("doh exch QueryInfo gle=", (long)GetLastError());
 			goto done;
 		}
 		if (*(DWORD *)code != 200) {
-			spawn_log("doh exch http status=", (long)(*(DWORD *)code));
+			KD("doh exch http status=", (long)(*(DWORD *)code));
 			goto done;
 		}
 	}

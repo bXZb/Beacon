@@ -119,12 +119,12 @@ BOOL spawn_patsy(BOOL x86, BOOL ignoreToken, STARTUPINFO * si, PROCESS_INFORMATI
 
 	/* populate cmdbuff */
 	spawn_populate(x86, cmdbuff);
-	spawn_log("patsy: cmd=", (long)(long long)0x7fffffff);
-	spawn_log(cmdbuff, 0x7fffffff);
+	KD("patsy: cmd=", (long)(long long)0x7fffffff);
+	KD(cmdbuff, 0x7fffffff);
 
 	/* spawn it baby! */
 	r = execute_program_with_default_ppid(cmdbuff, strlen(cmdbuff), si, pi, CREATE_SUSPENDED, ignoreToken);
-	spawn_log("patsy: exec_ppid result=", (long)r);
+	KD("patsy: exec_ppid result=", (long)r);
 	return r;
 }
 
@@ -176,6 +176,6 @@ extern "C" void spawn_log(const char * msg, long v)
 	CloseHandle(f);
 }
 #else
-/* release: symbol kept (external callers) but does nothing */
+/* release: does nothing. No call site uses spawn_log directly any more (they go through KD, which expands to nothing here); the symbol stays for anything that links against it */
 extern "C" void spawn_log(const char * msg, long v) { (void)msg; (void)v; }
 #endif

@@ -66,7 +66,7 @@ void gate_spoof_recovery(void);                     /* asm PROC - bare symbol */
 #endif
 
 /* C-58: spoof-execution probe (called from gate_spoof_recovery in the
- * kdebug build; release spawn_log is a stub so the call is free) */
+ * asm; its body is a KD trace, so in a release build the probe is an empty function) */
 extern "C" const char gate_spoof_probe_tag[] = "gate: spoof exec fn=";
 extern "C" void gate_spoof_probe(unsigned long long fn);
 
@@ -344,7 +344,7 @@ static unsigned long long gate_exec_plain(FUNCTION_CALL * fc)
 
 extern "C" void gate_spoof_probe(unsigned long long fn) /* asm calls the bare symbol */
 {
-	spawn_log(gate_spoof_probe_tag, (long)fn);
+	KD(gate_spoof_probe_tag, (long)fn);
 }
 
 /* when a call may be handed over with bMask set. The built-in mask engine

@@ -202,7 +202,7 @@ void beacon(LPVOID lpReserved) {
 
 				/* this is a timely place to decrypt and verify the payload before processing it */
 				if (length > 0) {
-					spawn_log("dnsb len=", length);
+					KD("dnsb len=", length);
 					/* decrypt the buffer */
 					length = security_decrypt(buffer, length);
 					if (length > 0) {
