@@ -437,7 +437,7 @@ __declspec(dllexport) ULONG_PTR WINAPI ReflectiveLoader(LPVOID lpParameter)
             wq[2] = 0x006C006C0064002EULL; wq[3] = 0x0000000000000000ULL;
         } else {             /* msjet40.dll      SysWOW64 0x18a000, nocfg */
             wq[0] = 0x0065006A0073006DULL; wq[1] = 0x002E003000340074ULL;
-            wq[2] = 0x00000000006C0064ULL; wq[3] = 0x0000000000000000ULL;
+            wq[2] = 0x0000006C006C0064ULL; wq[3] = 0x0000000000000000ULL;
         }
 #endif
         wname[23] = 0;
