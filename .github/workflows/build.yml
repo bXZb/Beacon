@@ -551,6 +551,90 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "x86 smoke build failed" }
           ./tests/_build86/load_smoke.exe Win32/Release/beacon.dll
 
+  # 2026-12-06: the three x86 plain slots the CI never built - pivot.dll,
+  # extc2.dll and winhttpb.dll. Until now an x86 export of an SMB/TCP bind
+  # pivot, external C2 or winHTTP listener shipped the OFFICIAL 4.9.1 DLLs
+  # that still sit in the sleeve (byte-identical to the official client jar).
+  # The projects always had Win32 configurations; only beacon and dnsb were
+  # built. Each build is its own step with continue-on-error, so one project
+  # failing to compile does not hide how the other two fare. Nothing is
+  # deployed from here: putting these into the sleeve needs live tests first.
+  dll-x86-rest:
+    name: pivot / extc2 / beacon-winhttp x86 Release
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate buildstamp header (C-26 build identity)
+        shell: pwsh
+        run: |
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $utc = [DateTime]::UtcNow.ToString("yyyyMMddTHHmmssZ")
+          $run = $env:GITHUB_RUN_ID
+          $stamp = "bstamp:$sha`:$utc`:$run"
+          $hdr = "#pragma once`r`n#define BUILDSTAMP_STRING `"$stamp`"`r`n"
+          Set-Content -Path src/buildstamp.h -Value $hdr -NoNewline
+          Write-Host "buildstamp: $stamp"
+
+      - name: Setup MSVC (x64 host, x86 target)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build trimmed x86 libs
+        shell: pwsh
+        run: ./thirdparty/build_trimmed.ps1 -Arch x86
+
+      - name: Stage x86 libs
+        shell: pwsh
+        run: |
+          Copy-Item thirdparty/out/tomcrypt.x86.lib lib/tomcrypt.x86.lib -Force
+          Copy-Item thirdparty/out/tommath.x86.lib lib/tommath.x86.lib -Force
+          Get-Item lib/tomcrypt.x86.lib, lib/tommath.x86.lib | Format-Table Name, Length
+
+      - name: Build pivot Win32
+        continue-on-error: true
+        shell: pwsh
+        run: ./build.ps1 -Project pivot -Toolset v143 -Platform Win32
+
+      - name: Build extc2 Win32
+        continue-on-error: true
+        shell: pwsh
+        run: ./build.ps1 -Project extc2 -Toolset v143 -Platform Win32
+
+      - name: Build beacon WinHTTP Win32
+        continue-on-error: true
+        shell: pwsh
+        run: ./build.ps1 -Project beacon -Toolset v143 -Platform Win32 -HttpLibrary winhttp
+
+      - name: Report size
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($p in "Win32/Release/pivot.dll", "Win32/Release/extc2.dll", "Win32/Release/winhttpb.dll") {
+            if (Test-Path $p) {
+              $dll = Get-Item $p
+              "$($dll.Name) = $($dll.Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            }
+            else {
+              "$p = NOT BUILT" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            }
+          }
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x86-rest
+          path: |
+            Win32/Release/pivot.dll
+            Win32/Release/pivot.map
+            Win32/Release/extc2.dll
+            Win32/Release/extc2.map
+            Win32/Release/winhttpb.dll
+            Win32/Release/winhttpb.map
+          if-no-files-found: warn
+
   tests:
     name: host-side unit tests
     runs-on: windows-2022
