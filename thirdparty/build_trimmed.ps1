@@ -121,8 +121,12 @@ try {
             $srcs = $_.Group | ForEach-Object { $_.FullName }
             # /DLTC_SOURCE：math 描述符便捷宏；LTM_DESC/USE_LTM：对齐 vendored lib
             # /I libtommath：ltm_desc.c 需要 tommath.h
+            # /DARGTYPE=4（2026-12-06，raw-first 去特征）：参数检查失败只返回
+            # CRYPT_INVALID_ARG。默认的 0 是 crypt_argchk(#x, __FILE__, __LINE__)
+            # ——每个调用点留下 "D:\a\Beacon\Beacon\thirdparty\_src\libtomcrypt\src\..."
+            # 源路径（release 载荷里 56 条）和一条格式串，还会 abort。
             Invoke-Compile @('/nologo', '/c', '/MT', '/O1', '/W3', '/D_CRT_SECURE_NO_WARNINGS',
-                             '/DLTC_SOURCE', '/DLTM_DESC', '/DUSE_LTM',
+                             '/DLTC_SOURCE', '/DLTM_DESC', '/DUSE_LTM', '/DARGTYPE=4',
                              "/Isrc\headers", "/I$ltmDir", "/Fo:$objDir\") `
                            $srcs "libtomcrypt [$($_.Name)]"
             $objAll += Get-ChildItem $objDir -Filter '*.obj' | ForEach-Object { $_.FullName }
