@@ -2,7 +2,7 @@
 
 | 文件 | 来源 | 配对头文件 |
 |---|---|---|
-| `tomcrypt.x64.lib` | **本仓库自研精简重编**（LTC 1.18.2 + `thirdparty/tomcrypt_custom_min_1182.h`，clang-cl /O1，CI trimlib 流水线产物；2026-08-29 由 vendored 库替换而来） | `tomcrypt-headers/`（**上游原版 1.18.2 头文件**） |
+| `tomcrypt.x64.lib` | **本仓库自研精简重编**（LTC 1.18.2 + `thirdparty/tomcrypt_custom_min_1182.h`，clang-cl /O1，`/DARGTYPE=4`，CI trimlib 流水线产物 run 47580106281 @ 47b9e5c；2026-08-29 由 vendored 库替换而来，2026-12-06 换成不带源路径的构建） | `tomcrypt-headers/`（**上游原版 1.18.2 头文件**） |
 | `tommath.x64.lib` | **本仓库自研重编**（LTM 1.3.0 原样，clang-cl /O1） | 内建于 lib |
 
 ## 重编库验收结论（2026-08-29，trimlib run 33232506933）
@@ -13,6 +13,21 @@
   beacon 链接面显著缩小（配合 src/ 下的 CRT 瘦身组件）；
 - PRNG 全禁用：运行时由 `src/crypto.cpp` 注册 `processprng`（ProcessPrng →
   CryptGenRandom 回退）。
+
+## ARGTYPE=4 重编（2026-12-06，trimlib run 47580106281 @ 47b9e5c）
+
+- 验收 82/82（跳过 `bofwin_window_roundtrip`、`bofwin_watchdog_restores` 两项，
+  与 build.yml 的主机侧单测 job 相同：它们加密测试进程自己的 .text，在 runner 上
+  必崩，与链接哪个库无关）。
+- 改动只有一处编译参数：`/DARGTYPE=4`。默认的 0 让每个参数检查变成
+  `crypt_argchk(#x, __FILE__, __LINE__)`，旧库里留下 104 条
+  `D:\a\Beacon\Beacon\thirdparty\_src\libtomcrypt\src\....c`（release 载荷里 56 条），
+  检查失败还会 abort。现在检查失败只返回 `CRYPT_INVALID_ARG`，由调用方的
+  `sanity()` 接住（`src/security.cpp`）。
+- 新库里还有 412 处 `D:\a\`：全是归档成员名（`...\obj\12\aes.obj`），链接器不复制进映像。
+- `tommath.x64.lib` 没换：同一次 run 的产物与库里的逐成员比对，除时间戳外
+  157/157 相同（LTM 不带 ARGTYPE）。
+- x86 库不入库，CI 每次现编，自 201af2c 起同样带 `/DARGTYPE=4`。
 
 ## 历史取证存档
 
