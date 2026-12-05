@@ -350,9 +350,10 @@ void command_host_config(char * buffer, int length, void (*callback)(char * buff
 				h ? h : "?", gu ? gu : "-", pu ? pu : "-");
 			callback(line, (int)strlen(line), CALLBACK_OUTPUT);
 		}
-		if (n == 0)
+		if (n == 0) {
 			LIT_PUT(t, l_cfg_noprofiles);
 			callback(t, LIT_LEN(l_cfg_noprofiles), CALLBACK_OUTPUT);
+		}
 		return;
 	}
 	case 8: /* failover_notification get */
