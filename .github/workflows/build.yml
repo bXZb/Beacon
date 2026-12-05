@@ -557,7 +557,9 @@ jobs:
   # that still sit in the sleeve (byte-identical to the official client jar).
   # The projects always had Win32 configurations; only beacon and dnsb were
   # built. Each build is its own step with continue-on-error, so one project
-  # failing to compile does not hide how the other two fare. Nothing is
+  # failing to compile does not hide how the other two fare; the size report
+  # then fails the job if any of the three is missing (the first run of this
+  # job came out green with pivot and extc2 both broken). Nothing is
   # deployed from here: putting these into the sleeve needs live tests first.
   dll-x86-rest:
     name: pivot / extc2 / beacon-winhttp x86 Release
@@ -611,6 +613,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          $missing = @()
           foreach ($p in "Win32/Release/pivot.dll", "Win32/Release/extc2.dll", "Win32/Release/winhttpb.dll") {
             if (Test-Path $p) {
               $dll = Get-Item $p
@@ -618,7 +621,12 @@ jobs:
             }
             else {
               "$p = NOT BUILT" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+              $missing += $p
             }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Host ("missing: " + ($missing -join ", "))
+            exit 1
           }
 
       - name: Upload artifacts
