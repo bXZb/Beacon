@@ -181,8 +181,8 @@ static __forceinline void * bw_find_export_hash(void * base, unsigned long want)
 static __forceinline int bw_process_reloc(unsigned char * image, DWORD size_of_image) {
     IMAGE_NT_HEADERS * nth = (IMAGE_NT_HEADERS *)(image + *(DWORD *)(image + 0x3C));
     IMAGE_DATA_DIRECTORY rel = nth->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
-    IMAGE_BASE_RELOC * block;
-    IMAGE_BASE_RELOC * end;
+    IMAGE_BASE_RELOCATION * block;
+    IMAGE_BASE_RELOCATION * end;
     DWORD_PTR delta;
     DWORD i;
 
@@ -192,12 +192,12 @@ static __forceinline int bw_process_reloc(unsigned char * image, DWORD size_of_i
         return 1;
 
     delta = (DWORD_PTR)image - nth->OptionalHeader.ImageBase;
-    block = (IMAGE_BASE_RELOC *)(image + rel.VirtualAddress);
-    end = (IMAGE_BASE_RELOC *)((unsigned char *)block + rel.Size);
+    block = (IMAGE_BASE_RELOCATION *)(image + rel.VirtualAddress);
+    end = (IMAGE_BASE_RELOCATION *)((unsigned char *)block + rel.Size);
 
     while (block < end && block->SizeOfBlock > 0) {
-        WORD * entries = (WORD *)((unsigned char *)block + sizeof(IMAGE_BASE_RELOC));
-        DWORD count = (block->SizeOfBlock - sizeof(IMAGE_BASE_RELOC)) / sizeof(WORD);
+        WORD * entries = (WORD *)((unsigned char *)block + sizeof(IMAGE_BASE_RELOCATION));
+        DWORD count = (block->SizeOfBlock - sizeof(IMAGE_BASE_RELOCATION)) / sizeof(WORD);
         DWORD page = block->VirtualAddress;
         for (i = 0; i < count; i++) {
             if ((entries[i] >> 12) == BW_REL_BASED) {
@@ -206,7 +206,7 @@ static __forceinline int bw_process_reloc(unsigned char * image, DWORD size_of_i
                     *p = (DWORD_PTR)((BW_PTR)*p + delta);
             }
         }
-        block = (IMAGE_BASE_RELOC *)((unsigned char *)block + block->SizeOfBlock);
+        block = (IMAGE_BASE_RELOCATION *)((unsigned char *)block + block->SizeOfBlock);
     }
     return 1;
 }
