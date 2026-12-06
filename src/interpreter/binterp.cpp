@@ -90,6 +90,13 @@ void bi_set_output(void (*cb)(char * buffer, int length, int type)) {
 	bi_cb = cb;
 }
 
+/* what the operator is told when a script does not run as written: the same
+ * words as before, not text in the image (lit.h) */
+LIT(l_dfr_load_fail, "[-] interpreter: dfr_slot_%d cannot load module '%s' (GLE %lu)\n");
+LIT(l_dfr_missing, "[-] interpreter: dfr_slot_%d: %s!%s not found\n");
+LIT(l_script_faulted, "[-] interpreter: script faulted (exception 0x%08lx) - run contained\n");
+LIT(l_script_exited, "[-] interpreter: script exited early (code %d)\n");
+
 /* ---- DFR slot trampolines: one C function per slot (picoc LibraryFunction
  * entries are plain function pointers, no closure context) ---- */
 static void bi_dfr_call(int slot, struct ParseState * Parser, struct Value * ReturnValue,
@@ -227,9 +234,9 @@ static void bi_dfr_call(int slot, struct ParseState * Parser, struct Value * Ret
 	if (m == NULL) {
 		if (bi_cb != NULL) {
 			char msg[160];
-			_snprintf(msg, sizeof(msg) - 1,
-				"[-] interpreter: dfr_slot_%d cannot load module '%s' (GLE %lu)\n",
-				slot, d->module, GetLastError());
+			DWORD gle = GetLastError();   /* the code first: nothing between the failure and it */
+			LIT_PUT(f, l_dfr_load_fail);
+			_snprintf(msg, sizeof(msg) - 1, f, slot, d->module, (unsigned long)gle);
 			bi_cb(msg, (int)strlen(msg), CALLBACK_OUTPUT);
 		}
 		bi_store_ret(ReturnValue, d->ret, 0);
@@ -239,8 +246,8 @@ static void bi_dfr_call(int slot, struct ParseState * Parser, struct Value * Ret
 	if (fn == NULL) {
 		if (bi_cb != NULL) {
 			char msg[180];
-			_snprintf(msg, sizeof(msg) - 1,
-				"[-] interpreter: dfr_slot_%d: %s!%s not found\n", slot, d->module, d->func);
+			LIT_PUT(f, l_dfr_missing);
+			_snprintf(msg, sizeof(msg) - 1, f, slot, d->module, d->func);
 			bi_cb(msg, (int)strlen(msg), CALLBACK_OUTPUT);
 		}
 		bi_store_ret(ReturnValue, d->ret, 0);
@@ -577,17 +584,16 @@ static void command_interpreter_impl(char * buffer, int length, void (*callback)
 			DWORD fault = bi_vm_sandbox_run(&pc, glued);
 			if (fault != 0 && bi_cb != NULL) {
 				char emsg[128];
-				_snprintf(emsg, sizeof(emsg) - 1,
-					"[-] interpreter: script faulted (exception 0x%08lx) - run contained\n",
-					(unsigned long)fault);
+				LIT_PUT(f, l_script_faulted);
+				_snprintf(emsg, sizeof(emsg) - 1, f, (unsigned long)fault);
 				bi_cb(emsg, (int)strlen(emsg), CALLBACK_ERROR);
 			}
 		}
 	}
 	else {
 		char msg[128];
-		_snprintf(msg, sizeof(msg) - 1,
-			"[-] interpreter: script exited early (code %d)\n", pc.PicocExitValue);
+		LIT_PUT(f, l_script_exited);
+		_snprintf(msg, sizeof(msg) - 1, f, pc.PicocExitValue);
 		if (bi_cb != NULL)
 			bi_cb(msg, (int)strlen(msg), CALLBACK_OUTPUT);
 	}
