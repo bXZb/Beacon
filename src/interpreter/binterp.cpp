@@ -586,7 +586,11 @@ static void command_interpreter_impl(char * buffer, int length, void (*callback)
 				char emsg[128];
 				LIT_PUT(f, l_script_faulted);
 				_snprintf(emsg, sizeof(emsg) - 1, f, (unsigned long)fault);
-				bi_cb(emsg, (int)strlen(emsg), CALLBACK_ERROR);
+				/* text, like the line below it: CALLBACK_ERROR is three big-endian
+				 * ints and then text (callback.cpp, post_error_generic), and a bare
+				 * string sent that way is read as a code - the team server showed
+				 * "Unknown error: 1529699616" for "[-] " (2026-12-06, stageopts) */
+				bi_cb(emsg, (int)strlen(emsg), CALLBACK_OUTPUT);
 			}
 		}
 	}

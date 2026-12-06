@@ -10,6 +10,7 @@
 #include "hostprof.h"
 #include "syscalls.h"
 #include "lit.h"
+#include "selfimage.h"
 
 extern char sleepmask_region[];
 
@@ -355,10 +356,8 @@ void beacon_info_fill(BEACON_INFO * info, char * sm_base, DWORD sm_text, DWORD s
 	reg->AllocationBase = base;
 	reg->CleanupInformation.AllocationMethod = AM_METHOD_VIRTUALALLOC;
 
-	if (base == NULL || base[0] != 'M' || base[1] != 'Z')
-		return;
-	nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
-	if (nt->Signature != IMAGE_NT_SIGNATURE)
+	nt = self_nt_headers(base);
+	if (nt == NULL)
 		return;
 	reg->RegionSize = nt->OptionalHeader.SizeOfImage;
 	if (VirtualQuery(base, &mbi, sizeof(mbi)) == sizeof(mbi))

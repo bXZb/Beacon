@@ -363,10 +363,15 @@ jobs:
         # relocations it can fix. The MSVC build of 2026-11-22 carried a
         # reloc to the CRT's __isa_available and would have been rejected -
         # it compiled fine and was unusable. This step makes that a red build.
-        # 5114 on x86: the wall measured at the export of our x86 beacon.dll
-        # (the function keeps a few bytes of epilogue); 5120 elsewhere.
+        # The wall of our sleeves has been 8K since raw-first step 3
+        # (src/ReflectiveLoader.8k). The compiler folds a few bytes of every
+        # wall, and BeaconRDLL.loaderSpace measures what is really there at
+        # the export; 8000 is a floor below that number, so the object is
+        # checked against less room than it will get. (Until then: 5114 on
+        # x86, the wall measured at the export of our x86 beacon.dll - the
+        # function kept a few bytes of epilogue - and 5120 elsewhere.)
         run: |
-          $wall = if ('${{ matrix.arch }}' -eq 'x86') { 5114 } else { 5120 }
+          $wall = 8000
           python udrl/check_object.py udrl\_build\ReflectiveLoader.${{ matrix.arch }}.o --arch ${{ matrix.arch }} --wall $wall
           if ($LASTEXITCODE -ne 0) { throw "check_object.py rejected the ${{ matrix.arch }} object" }
 

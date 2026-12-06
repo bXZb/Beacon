@@ -58,6 +58,7 @@
 #include "gargleint.h"
 #include "track_memory.h"
 #include "crypto.h"
+#include "selfimage.h"
 
 #if defined(_M_X64)
 
@@ -975,7 +976,6 @@ static int bw_drop_block(BW_BLOCK * blocks, int n, int * text_idx, unsigned char
  * runs its window. */
 static int bw_image_blocks(BW_BLOCK * out, int max, unsigned char * base, int * text_idx)
 {
-	IMAGE_DOS_HEADER * dos;
 	IMAGE_NT_HEADERS * nt;
 	IMAGE_SECTION_HEADER * sec;
 	unsigned char * p;
@@ -984,13 +984,10 @@ static int bw_image_blocks(BW_BLOCK * out, int max, unsigned char * base, int * 
 	int i, n = 0;
 
 	*text_idx = -1;
-	if (base == NULL || max < 3 || base[0] != 'M' || base[1] != 'Z')
+	if (base == NULL || max < 3)
 		return -1;
-	dos = (IMAGE_DOS_HEADER *)base;
-	if (dos->e_lfanew <= 0 || dos->e_lfanew >= 0x400)
-		return -1;
-	nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
-	if (nt->Signature != IMAGE_NT_SIGNATURE)
+	nt = self_nt_headers(base);   /* the MZ / PE bytes may be the profile's */
+	if (nt == NULL)
 		return -1;
 	if (bw_page_usable(base, &prot) &&
 	    (prot & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) {

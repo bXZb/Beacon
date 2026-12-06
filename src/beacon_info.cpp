@@ -13,6 +13,7 @@
 #include "datastore.h"
 #include "track_memory.h"
 #include "lit.h"
+#include "selfimage.h"
 
 static void bi_out(void (*callback)(char * buffer, int length, int type), const char * text) {
 	callback((char *)text, (int)strlen(text), CALLBACK_OUTPUT);
@@ -93,34 +94,32 @@ void command_beacon_info(char * buffer, int length, void (*callback)(char * buff
 		bi_out(callback, line);
 	}
 
-	/* PE section table straight from our image headers */
+	/* PE section table straight from our image headers (self_nt_headers: the
+	 * MZ / PE bytes themselves may be the profile's) */
 	if (info.beacon_ptr != NULL) {
 		unsigned char * base = (unsigned char *)info.beacon_ptr;
-		IMAGE_DOS_HEADER * dos = (IMAGE_DOS_HEADER *)base;
-		if (dos->e_magic == IMAGE_DOS_SIGNATURE) {
-			IMAGE_NT_HEADERS * nth = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
-			if (nth->Signature == IMAGE_NT_SIGNATURE) {
-				IMAGE_SECTION_HEADER * sec = IMAGE_FIRST_SECTION(nth);
-				int n = nth->FileHeader.NumberOfSections;
+		IMAGE_NT_HEADERS * nth = self_nt_headers(base);
+		if (nth != NULL) {
+			IMAGE_SECTION_HEADER * sec = IMAGE_FIRST_SECTION(nth);
+			int n = nth->FileHeader.NumberOfSections;
+			_snprintf(line, sizeof(line) - 1,
+				"  image: base=%p SizeOfImage=%lu sections=%d entry=%08lX\n",
+				base,
+				(unsigned long)nth->OptionalHeader.SizeOfImage,
+				n,
+				(unsigned long)(DWORD_PTR)(base + nth->OptionalHeader.AddressOfEntryPoint));
+			bi_out(callback, line);
+			for (i = 0; i < n && i < 16; i++) {
+				char name[9];
+				memcpy(name, sec[i].Name, 8);
+				name[8] = '\0';
 				_snprintf(line, sizeof(line) - 1,
-					"  image: base=%p SizeOfImage=%lu sections=%d entry=%08lX\n",
-					base,
-					(unsigned long)nth->OptionalHeader.SizeOfImage,
-					n,
-					(unsigned long)(DWORD_PTR)(base + nth->OptionalHeader.AddressOfEntryPoint));
+					"    %-8s va=%08lX vsz=%08lX rawsz=%08lX\n",
+					name,
+					(unsigned long)sec[i].VirtualAddress,
+					(unsigned long)sec[i].Misc.VirtualSize,
+					(unsigned long)sec[i].SizeOfRawData);
 				bi_out(callback, line);
-				for (i = 0; i < n && i < 16; i++) {
-					char name[9];
-					memcpy(name, sec[i].Name, 8);
-					name[8] = '\0';
-					_snprintf(line, sizeof(line) - 1,
-						"    %-8s va=%08lX vsz=%08lX rawsz=%08lX\n",
-						name,
-						(unsigned long)sec[i].VirtualAddress,
-						(unsigned long)sec[i].Misc.VirtualSize,
-						(unsigned long)sec[i].SizeOfRawData);
-					bi_out(callback, line);
-				}
 			}
 		}
 	}
