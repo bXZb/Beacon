@@ -28,12 +28,15 @@ import sys
 # wide name, and the SizeOfImage measured for it on Windows 10 19044 - the
 # loader's own table (bw_host_size in udrl/ReflectiveLoader.c), smallest
 # first. raw-first step 3b: the seed picks among the best fits, so the list
-# is the non-Guard-CF system DLLs nearest the beacon's size
-# (_re/host_candidates.py <dir> <min> <max>); msvcr100.dll was in the x64
-# list until then and is not in System32 here at all.
+# is the system DLLs that can take the beacon at all (_re/host_candidates.py
+# <dir> <min> <max> <x64|x86>): built for that architecture, not Guard CF,
+# every page of the image backed by a section. That is three on x64 (415 x64
+# DLLs of these sizes are Guard CF; msvcr100.dll, in the list until then, is
+# not in System32 here, and fhuxpresentation.dll, tried for a day, is a
+# 32-bit file there).
 HOSTS = {
-    "x64": [("UIRibbonRes.dll", 0x0CE000), ("fhuxpresentation.dll", 0x0E2000),
-            ("shellstyle.dll", 0x11C000), ("spwizimg.dll", 0x598000)],
+    "x64": [("UIRibbonRes.dll", 0x0CE000), ("shellstyle.dll", 0x11C000),
+            ("spwizimg.dll", 0x598000)],
     "x86": [("msjetoledb40.dll", 0x083000), ("ir50_qcoriginal.dll", 0x08B000),
             ("msrepl40.dll", 0x09E000), ("mswstr10.dll", 0x0A1000),
             ("shellstyle.dll", 0x11C000), ("AuthFWSnapin.dll", 0x4E6000)],
