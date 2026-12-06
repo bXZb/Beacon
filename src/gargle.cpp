@@ -202,9 +202,11 @@ void GargleSleep(DWORD time) {
 		return;
 	g3_log("gargle: gen3 fell back to official path", 0x7fffffff);
 #else
-	/* x86: no gen3 (size budget) and the official sleepmask BOF crashes in
-	 * WOW64 - the window is served unmasked by design. See
-	 * EVASION-ROADMAP section 13.6 for the size numbers. */
+	/* x86: gen3_sleep is the mask without the spoofed call stack
+	 * (sleepmask_gen3.cpp). When it says no, the sleep is plain - the
+	 * sleepmask BOF path below crashes in WOW64 (EVASION-ROADMAP 13.6). */
+	if (!kit_path_forced() && gen3_sleep(time))
+		return;
 	Sleep(time);
 	return;
 #endif

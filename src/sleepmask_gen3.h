@@ -14,7 +14,9 @@
  *       right before wake, and signals the event the main thread waits on.
  *
  * Returns TRUE if the sleep was served. On any failure GargleSleep falls
- * back to the official sleepmask-BOF path. x64 only; x86 compiles empty.
+ * back (x64: to the official sleepmask-BOF path; x86: to a plain Sleep).
+ * x86: 1a only - the same mask, a plain Sleep for the window, the beacon's
+ * own stack while it waits (no 1b: that is unwind-info and register ROP).
  */
 BOOL gen3_sleep(DWORD time);
 
@@ -26,7 +28,8 @@ BOOL g3_gate_frame_size_at(unsigned long long addr, DWORD * out);
 /* snapshot accessor for the BOF-window engine: fills out[] with the same
  * block list gen3_sleep masks (header page + writable non-.text sections +
  * tracked heap, g3 dedup rules) and, when text_span is non-NULL, writes the
- * [RVA, RVA+size) of the first .text section into it. x86: returns 0. */
+ * [RVA, RVA+size) of the first .text section into it. x64 only (the engine
+ * that calls it is x64; nothing defines it on x86). */
 typedef struct {
 	unsigned char * ptr;
 	unsigned long   len;
@@ -40,7 +43,7 @@ int g3_snapshot_for_bofwin(G3_HEADER_BLOCK * out, int max, DWORD * text_span);
  * was served masked (connection established or already connected). No
  * timers - immune to CFG hosts and indefinite by construction. Returns
  * FALSE (caller falls back to the unmasked plan-B wait) when the engine
- * is unavailable. x86: always FALSE. */
+ * is unavailable. Both arches: no timers in it. */
 BOOL gen3_wait_pipe(HANDLE pipe);
 
 /* bisect/acceptance tracing (rounds 12-17): define G3_TRACE to compile the
