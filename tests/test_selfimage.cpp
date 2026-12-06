@@ -18,67 +18,69 @@
 #define OTHER_MAGIC IMAGE_NT_OPTIONAL_HDR64_MAGIC
 #endif
 
-/* 一张只有头的映像：一页 0x1000，DOS 区 0x80 字节，NT 头在 0x80，两节。两个签名
- * 由调用者给。 */
-static void build_image(unsigned char * img, const char * mz, const char * pesig, unsigned short opt_magic) {
-	IMAGE_NT_HEADERS * nth = (IMAGE_NT_HEADERS *)(img + 0x80);
+/* 一张只有头的映像：一页 0x1000，NT 头在 at，两节。两个签名由调用者给。
+ * 返回放好的 NT 头。 */
+static IMAGE_NT_HEADERS * build_image(unsigned char * img, unsigned long at, const char * mz, const char * pesig, unsigned short opt_magic) {
+	IMAGE_NT_HEADERS * nth = (IMAGE_NT_HEADERS *)(img + at);
 	memset(img, 0, 0x1000);
 	memcpy(img, mz, 4);
-	*(unsigned long *)(img + 0x3C) = 0x80;
-	memcpy(img + 0x80, pesig, 4);
+	*(unsigned long *)(img + 0x3C) = at;
+	memcpy(img + at, pesig, 4);
 	nth->FileHeader.Machine = 0x8664;
 	nth->FileHeader.NumberOfSections = 2;
 	nth->FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER);
 	nth->OptionalHeader.Magic = opt_magic;
 	nth->OptionalHeader.SizeOfImage = 0xC2000;
+	return nth;
 }
 
 TEST(selfimage_finds_the_headers_whatever_the_two_magics_are) {
 	static unsigned char img[0x1000];
 	IMAGE_NT_HEADERS * nth;
 
-	build_image(img, "MZAR", "PE\0\0", SELF_MAGIC);      /* what default.profile ships with */
-	nth = self_nt_headers(img);
-	CHECK(nth != NULL);
+	nth = build_image(img, 0x80, "MZAR", "PE\0\0", SELF_MAGIC);      /* what default.profile ships with */
+	CHECK(self_nt_headers(img) == nth);
 	CHECK(nth == (IMAGE_NT_HEADERS *)(img + 0x80));
 	CHECK(nth->OptionalHeader.SizeOfImage == 0xC2000);
 	CHECK(nth->FileHeader.NumberOfSections == 2);
 
 	/* .stage.magic_mz_x64 "ARLM" / .stage.magic_pe "NOPE": neither starts with MZ or PE */
-	build_image(img, "ARLM", "NOPE", SELF_MAGIC);
-	CHECK(self_nt_headers(img) == (IMAGE_NT_HEADERS *)(img + 0x80));
+	nth = build_image(img, 0x80, "ARLM", "NOPE", SELF_MAGIC);
+	CHECK(self_nt_headers(img) == nth);
 
 	/* the stock pair */
-	build_image(img, "MZ\0\0", "PE\0\0", SELF_MAGIC);
-	CHECK(self_nt_headers(img) == (IMAGE_NT_HEADERS *)(img + 0x80));
+	nth = build_image(img, 0x80, "MZ\0\0", "PE\0\0", SELF_MAGIC);
+	CHECK(self_nt_headers(img) == nth);
 }
 
 TEST(selfimage_refuses_what_is_not_an_image_of_this_build) {
 	static unsigned char img[0x1000];
-	unsigned long far_lfanew = 0x1000 - sizeof(IMAGE_NT_HEADERS);   /* in x64's C it is not a constant expression */
+	unsigned long last = 0x1000 - sizeof(IMAGE_NT_HEADERS);   /* in x64's C it is not a constant expression */
+	IMAGE_NT_HEADERS * nth;
 
-	build_image(img, "MZAR", "PE\0\0", OTHER_MAGIC);     /* the other architecture's optional header */
+	nth = build_image(img, 0x80, "MZAR", "PE\0\0", OTHER_MAGIC);     /* the other architecture's optional header */
 	CHECK(self_nt_headers(img) == NULL);
 
-	build_image(img, "MZAR", "PE\0\0", SELF_MAGIC);
-	((IMAGE_NT_HEADERS *)(img + 0x80))->FileHeader.SizeOfOptionalHeader = 0xE0;
+	nth = build_image(img, 0x80, "MZAR", "PE\0\0", SELF_MAGIC);
+	nth->FileHeader.SizeOfOptionalHeader = 0xE0;
 	CHECK(self_nt_headers(img) == NULL);
 
-	build_image(img, "MZAR", "PE\0\0", SELF_MAGIC);
-	((IMAGE_NT_HEADERS *)(img + 0x80))->FileHeader.NumberOfSections = 0;
+	nth = build_image(img, 0x80, "MZAR", "PE\0\0", SELF_MAGIC);
+	nth->FileHeader.NumberOfSections = 0;
 	CHECK(self_nt_headers(img) == NULL);
-	((IMAGE_NT_HEADERS *)(img + 0x80))->FileHeader.NumberOfSections = 97;
+	nth->FileHeader.NumberOfSections = 97;
 	CHECK(self_nt_headers(img) == NULL);
 
 	/* e_lfanew: the read of the NT headers has to stay inside the first page */
-	build_image(img, "MZAR", "PE\0\0", SELF_MAGIC);
+	nth = build_image(img, 0x80, "MZAR", "PE\0\0", SELF_MAGIC);
 	*(unsigned long *)(img + 0x3C) = 0x20;
 	CHECK(self_nt_headers(img) == NULL);
-	*(unsigned long *)(img + 0x3C) = 0x3F0;              /* past 0x400: a long .stage.rich_header gets it there */
-	CHECK(self_nt_headers(img) == (IMAGE_NT_HEADERS *)(img + 0x3F0));
-	*(unsigned long *)(img + 0x3C) = far_lfanew;         /* the last one that fits */
-	CHECK(self_nt_headers(img) == (IMAGE_NT_HEADERS *)(img + far_lfanew));
-	*(unsigned long *)(img + 0x3C) = far_lfanew + 1;
+	nth = build_image(img, 0x3F0, "MZAR", "PE\0\0", SELF_MAGIC);     /* past 0x400: a long .stage.rich_header gets it there */
+	CHECK(self_nt_headers(img) == nth);
+	nth = build_image(img, last, "MZAR", "PE\0\0", SELF_MAGIC);      /* the last one that fits */
+	CHECK(self_nt_headers(img) == nth);
+	nth = build_image(img, last - 1, "MZAR", "PE\0\0", SELF_MAGIC);
+	*(unsigned long *)(img + 0x3C) = last + 1;                       /* one past it */
 	CHECK(self_nt_headers(img) == NULL);
 
 	CHECK(self_nt_headers(NULL) == NULL);

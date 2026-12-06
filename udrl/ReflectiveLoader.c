@@ -93,8 +93,11 @@ typedef unsigned long BW_PTR;
 #define BW_H_SLEEP         0xDB2D49B0UL
 /* raw-first step 3: the bytes from the export entry that are this function
  * and stay plain when the team server obfuscates the stage (pe.StageObfuscate
- * takes the same number from BeaconRDLL) */
-#define BW_LOADER_BYTES    5120
+ * takes the same number from BeaconRDLL.LOADER_MAX, which is also the most
+ * it pastes). 8000 rather than 8192: the sleeves' 8K wall comes out a few
+ * bytes shorter, the compiler folds some of it, and this must not reach
+ * past it into the stub's tail. */
+#define BW_LOADER_BYTES    8000
 
 typedef HMODULE (WINAPI *BW_LOADLIBA)(LPCSTR);
 typedef FARPROC (WINAPI *BW_GETPROC)(HMODULE, LPCSTR);

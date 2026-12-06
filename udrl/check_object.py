@@ -8,7 +8,8 @@ What the extraction does (TS: pe/OBJExecutableSimple over pe/OBJParser):
   - it fixes only relocations of type REL32 (x64: 4, x86: 20) whose target
     symbol lives in that same section, as sym - (site + 4); any other
     relocation is an error;
-  - the code must be 1024..5120 bytes (the 5K wall of the stock slots).
+  - the code must be 1024..8000 bytes (BeaconRDLL.LOADER_MAX; until raw-first
+    step 3 it was 5120, the stock 5K wall - the sleeves' wall is 8K now).
 
 Byte 0 of the taken section is pasted over the ReflectiveLoader export and
 is where execution starts, so the export symbol has to sit at offset 0 of
@@ -19,7 +20,7 @@ compiler could quietly change: that the wide host names built on the stack
 are spelled the way the table in ReflectiveLoader.c says, and (x86) that the
 re-entry is a call and not a tail jump.
 
-usage: python check_object.py <object file> --arch x64|x86 [--wall 5120]
+usage: python check_object.py <object file> --arch x64|x86 [--wall 8000]
 exit status 0 = the object can be used, 1 = it cannot, 2 = bad arguments."""
 import struct
 import sys
@@ -37,6 +38,10 @@ MACHINE = {"x64": 0x8664, "x86": 0x14C}
 EXPORT = {"x64": "ReflectiveLoader", "x86": "_ReflectiveLoader@4"}
 SCN_EXEC = 0x20000000
 DATA_SECTIONS = (".rdata", ".data", ".bss", ".tls", ".CRT")
+# BeaconRDLL.LOADER_MAX on the team server, and BW_LOADER_BYTES in
+# udrl/ReflectiveLoader.c: the most it pastes, and the bytes from the export
+# entry that stay plain under .stage.obfuscate
+LOADER_MAX = 8000
 
 
 def main():
@@ -45,7 +50,7 @@ def main():
         print(__doc__)
         return 2
     arch = args[2]
-    wall = int(args[args.index("--wall") + 1]) if "--wall" in args else 5120
+    wall = int(args[args.index("--wall") + 1]) if "--wall" in args else LOADER_MAX
     d = open(args[0], "rb").read()
     problems = []
 
@@ -108,8 +113,8 @@ def main():
 
     # 3. size
     code = d[ex["data"]:ex["data"] + ex["size"]]
-    if not 1024 <= ex["size"] <= 5120:
-        problems.append("code is %d bytes; the extraction requires 1024..5120" % ex["size"])
+    if not 1024 <= ex["size"] <= LOADER_MAX:
+        problems.append("code is %d bytes; the extraction requires 1024..%d" % (ex["size"], LOADER_MAX))
     if ex["size"] > wall:
         problems.append("code is %d bytes; this slot's wall is %d" % (ex["size"], wall))
 
