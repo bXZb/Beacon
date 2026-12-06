@@ -12,6 +12,7 @@
 #include "beacon.h"
 #include "hostcfg.h"
 #include "strategy.h"
+#include "settings_blob.h"
 
 /* hostcfg.cpp calls the console callback; the test build has no commands.cpp */
 void command_shell_callback(char * buffer, int length, int type) { (void)buffer; (void)length; (void)type; }
@@ -184,13 +185,10 @@ TEST(rotation_dispatch_routes_random) {
 
 /* --------------------------------------------------------- hostcfg.cpp */
 
-/* setting[67] = SETTING_DOMAIN_STRATEGY, TYPE_SHORT; the blob format is
- * test_settings.cpp's (XOR 0x2E over the whole patch area). strategy < 0:
- * the payload has no strategy setting. */
-extern char myargs[];
+/* setting[67] = SETTING_DOMAIN_STRATEGY, TYPE_SHORT; the block is
+ * settings_blob.h's. strategy < 0: the payload has no strategy setting. */
 static void bake_strategy(int strategy) {
-	unsigned char blob[4096];
-	int i;
+	unsigned char blob[8];
 	memset(blob, 0, sizeof(blob));
 	if (strategy >= 0) {
 		blob[1] = 67;                    /* index */
@@ -199,10 +197,7 @@ static void bake_strategy(int strategy) {
 		blob[6] = (unsigned char)(strategy >> 8);
 		blob[7] = (unsigned char)(strategy & 0xff);
 	}
-	for (i = 0; i < 4096; i++)
-		blob[i] ^= 0x2E;
-	memcpy(myargs, blob, sizeof(blob));
-	settings_init(NULL);
+	settings_bake(blob, strategy >= 0 ? (int)sizeof(blob) : 0);
 	CHECK(setting_short(SETTING_DOMAIN_STRATEGY) == (strategy < 0 ? 0 : strategy));
 }
 

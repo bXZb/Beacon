@@ -9,6 +9,7 @@
 #include "datastore.h"
 #include "gargleint.h"
 #include "commands.h"
+#include "settings_blob.h"
 
 GARGLEP * gparms = NULL;
 
@@ -54,17 +55,15 @@ static void put_u32(unsigned char * p, unsigned long v) {
 
 extern char myargs[];
 
+/* the table through settings_blob.h; myargs itself is not touched here */
 static void load_int_setting(int index, unsigned int value) {
-	unsigned char blob[4096];
+	unsigned char blob[10];
 	memset(blob, 0, sizeof(blob));
 	put_u16(blob, (unsigned)index);
 	put_u16(blob + 2, 2);
 	put_u16(blob + 4, 4);
 	put_u32(blob + 6, value);
-	for (int i = 0; i < 4096; i++) blob[i] ^= 0x2E;
-	memset(myargs, 0, 8192);
-	memcpy(myargs, blob, sizeof(blob));
-	settings_init(NULL);
+	settings_bake(blob, (int)sizeof(blob));
 }
 
 static int last_cb_type;

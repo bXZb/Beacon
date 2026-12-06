@@ -38,14 +38,28 @@ int main(int argc, char ** argv) {
 
 	/* ---- step 1: patch 配置 blob ----
 	 * settings.cpp 的补丁区初始值为 "AAAABBBBCCCC..."（未掩码态，文件内即明文）。
-	 * 运行时 settings_init 会 XOR 0x2E 解掩码后解析。我们写入"已掩码"的合法
-	 * blob：entry{index=31(SETTING_CRYPTO_SCHEME), type=SHORT, len=2, value=0}
-	 * 后接 index=0 终止符；占位文本的其余字节解掩码后是垃圾，但解析在
-	 * 终止符处停止，不会触达。 */
+	 * 运行时 settings_init 按 TS 的写法解掩码后解析（raw-first 第 2 步起，2026-12-06）：
+	 * 块尾 8 字节是种子，之前的每一字节异或从种子按字节步进的密钥流
+	 * （beacon/ConfigBlock.java；参考 _re/cfg_stream.py）。
+	 * 我们写一整块 6144 字节：entry{index=31(SETTING_CRYPTO_SCHEME), type=SHORT,
+	 * len=2, value=0} 后接 index=0 终止符，其余补零，再编码。
+	 * 终止符必须有——否则解析器会把其后的字节当作下一项越界写 settings[]。 */
 	static const char PLACEHOLDER[] = "AAAABBBBCCCC";
-	/* 已掩码 blob：entry{31, SHORT, 2, 0} + 终止符 index=0（00 00 ^ 0x2E）。
-	   终止符必须有——否则解析器会把占位文本的残余当作下一项越界写 settings[]。 */
-	static const unsigned char PATCH[] = { 0x2E,0x31,0x2E,0x2F,0x2E,0x2C,0x2E,0x2E,0x2E,0x2E };
+	static unsigned char PATCH[6144];
+	{
+		unsigned long long h = 0x0123456789ABCDEFULL;   /* the seed: little endian in the tail */
+		DWORD i;
+		memset(PATCH, 0, sizeof(PATCH));
+		PATCH[1] = 31;      /* index, big endian as the wire has it */
+		PATCH[3] = 1;       /* TYPE_SHORT */
+		PATCH[5] = 2;       /* length */
+		/* value 0, then the terminator: already zero */
+		memcpy(PATCH + sizeof(PATCH) - 8, &h, 8);
+		for (i = 0; i < sizeof(PATCH) - 8; i++) {
+			h = h * 0x5851f42d4c957f2dULL + 0x14057b7ef767814fULL;   /* lit.h's step */
+			PATCH[i] = (unsigned char)(PATCH[i] ^ (unsigned char)(h >> 56));
+		}
+	}
 
 	HANDLE hf = CreateFileA(smokePath, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (hf == INVALID_HANDLE_VALUE) {

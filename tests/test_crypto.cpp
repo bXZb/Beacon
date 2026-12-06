@@ -19,6 +19,7 @@
    #if defined(LTC_SOURCE) 守卫块内，仅在测试中启用。 */
 #define LTC_SOURCE
 #include "tomcrypt.h"
+#include "settings_blob.h"
 
 /* security.cpp 的重放告警只被 beacon 主流程使用，测试链接时以桩满足符号 */
 void post_crypt_replay_error(unsigned int diff) { (void)diff; }
@@ -36,17 +37,16 @@ static void put_u32(unsigned char * p, unsigned long v) {
 	p[2] = (unsigned char)(v >> 8);  p[3] = (unsigned char)(v & 0xff);
 }
 
-/* 注入 settings：crypto scheme = licensed（rsa_encrypt_once 会读它） */
+/* 注入 settings：crypto scheme = licensed（rsa_encrypt_once 会读它）。
+   块按 TS 的写法（settings_blob.h）；myargs 是 8192，块占前 6144 */
 static void inject_scheme_setting(void) {
-	unsigned char blob[4096];
+	unsigned char blob[8];
 	memset(blob, 0, sizeof(blob));
 	put_u16(blob, TST_SET_CRYPTO_SCHEME);
 	put_u16(blob + 2, 1 /* TYPE_SHORT */);
 	put_u16(blob + 4, 2);
 	put_u16(blob + 6, TST_CRYPTO_LICENSED);
-	for (int i = 0; i < 4096; i++) blob[i] ^= 0x2E;
-	memcpy(myargs, blob, sizeof(blob));
-	settings_init(NULL);
+	settings_bake(blob, (int)sizeof(blob));
 }
 
 /* golden：SHA-256("0123456789abcdef")，独立实现（Python hashlib）离线计算 */

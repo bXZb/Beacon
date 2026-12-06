@@ -12,6 +12,7 @@
 #include "hostprof.h"
 #include "syscalls.h"
 #include "udppkt.h"
+#include "settings_blob.h"
 
 extern char myargs[];
 extern char sleepmask_region[];
@@ -27,14 +28,10 @@ static void put_u32(unsigned char * p, unsigned long v) {
 	p[3] = (unsigned char)(v & 0xff);
 }
 
-static void load_settings_blob(unsigned char * blob, int bloblen) {
-	int i;
-	int n = bloblen < 4096 ? bloblen : 4096;
-	for (i = 0; i < n; i++)
-		blob[i] ^= 0x2E;
-	memset(myargs, 0, 8192);
-	memcpy(myargs, blob, n);
-	settings_init(NULL);
+/* the table at the head of blob, as far as bloblen says (a terminator or
+ * all zero after it), into myargs the way the team server writes a block */
+static void load_settings_blob(const unsigned char * blob, int bloblen) {
+	settings_bake(blob, bloblen);
 }
 
 static unsigned char * hp_pack_field(unsigned char * p, unsigned short type, const char * s) {
@@ -110,12 +107,7 @@ TEST(host_profiles_parse_and_apply) {
 }
 
 TEST(host_profiles_empty_is_noop) {
-	unsigned char blob[4096];
-	memset(blob, 0, sizeof(blob));
-	for (int i = 0; i < 4096; i++) blob[i] ^= 0x2E;
-	memset(myargs, 0, 8192);
-	memcpy(myargs, blob, 4096);
-	settings_init(NULL);
+	settings_bake_empty();
 	CHECK(hostprof_count() == 0);
 	CHECK(hostprof_host_at(0) == NULL);
 }
@@ -230,11 +222,8 @@ TEST(bof_res_setting_74_kv) {
 	CHECK(BeaconGetValue("bof_res") != NULL);
 	CHECK(strcmp((char *)BeaconGetValue("bof_res"), "bof-resource-blob") == 0);
 
-	memset(blob, 0, sizeof(blob));
-	for (int i = 0; i < 4096; i++) blob[i] ^= 0x2E;
-	memset(myargs, 0, 8192);
-	memcpy(myargs, blob, 4096);
-	settings_init(NULL);
+	/* a payload without the setting has no such value */
+	settings_bake_empty();
 	CHECK(BeaconGetValue("bof_res") == NULL);
 }
 
