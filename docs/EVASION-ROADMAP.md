@@ -1077,3 +1077,127 @@ TS 复位 r2_nosm。**Phase 3 全部遗留清零。**
 路线，挂研究线（用 REA/idalib 对本机 ntdll/内核 PTE 布局先做可行性 PoC，
 再决定是否实现）；A 仅作为 BOFWIN 的可配置降级档（profile 旋钮，不默认）。
 内核 ETW callstack 线：等 hw-call-stack（fortra ★204）实测素材。
+
+## 15. x86 睡眠掩码：gen3-1a 落地（2026-12-06，5586ddf → 5765fd3）
+
+**起点**：13.6 的降级状态——x86 的 `GargleSleep` 跳过官方 sleepmask BOF
+路径直接 `Sleep`（不崩，但 x86 睡眠期映像全程明文）。x64 的 gen3 是两半：
+RC4（`SystemFunction032`）掩一张块表（映像内可写页里 `.text` 以外的部分 +
+映像外的跟踪堆块），和“定时器驱动 `NtContinue` + 伪造 CONTEXT”的窗口（调用栈
+伪装）。前一半与架构无关，后一半没移植。
+
+**做了什么**
+
+- `src/sleepmask_gen3.cpp` 重排：块表、掩码通道（`G3_MASKFN` / `G3_MASKCTX` /
+  `g3_rc4` / `g3_page_writable` / `g3_snapshot_blocks` / `g3_mask_all_cb`）和
+  `gen3_wait_pipe` 两个架构共用；追踪层、栈伪装、`g3_init`、
+  `g3_snapshot_for_bofwin` 留在 `_M_X64` 段。
+- x86 入口 `gen3_sleep`：窗口 = 掩码 → 本线程 `Sleep(time)` → 解掩码。窗口里
+  不读映像里的任何静态数据：掩码函数指针、密钥、块表都在栈上（`mctx`），块表
+  在掩码前拍好快照。密钥每次睡眠一把新的（`bigger_rand`）。
+- `src/gargle.cpp` 的 x86 分支：
+  `if (!kit_path_forced() && gen3_sleep(time)) return; Sleep(time);`
+  ——引擎说不（拿不到 `SystemFunction032`、块表为空）就是原来的裸睡。
+- 覆盖范围与 x64 相同：`.data`（含 BSS）+ 跟踪堆；`.text`、`.rdata`、头页不盖。
+
+**构建**：CI run 47639648684（`5765fd3`）全绿。x86 槽变大：beacon /
+winhttpb 396,288 → 398,336 字节，dnsb 244,736 → 246,784，extc2 235,008 →
+237,568，pivot 236,544 → 239,104（SizeOfImage 0x7e000 → 0x7f000）；x64 各槽
+与两个加载器对象（x64 11,666 / x86 9,111 字节）不变。
+
+**活测**（`_re/x86mask_live.py`，HTTP plain 槽的 raw 载荷注入 SysWOW64
+notepad；采样 `.data+3000` 与 `.rdata+8000`，10 ms 一次）
+
+- 旧构建对照（`1ef52e2`，`plain` 模式，宿主 `ir50_qcoriginal.dll`）：7/7
+  ——首睡 509 个采样全是文件字节，34 秒 2163 个采样内容不变（明文）。
+- 新构建（`masked` 模式，宿主 `msjetoledb40.dll`）：10/10——首睡 510 个采样
+  全是密文且只有一份密文（一把密钥）；首睡 59.8 秒后醒来；随后 34 秒里 14 次
+  翻转、9 把密钥，6 个明文采样逐字节等于文件；`.rdata` 6373 个采样恒等于
+  文件；`pwd` 回话；`exit` 后退出码 0。
+
+**回归**：17 个槽换成这次构建后（TS `877de9d`；jar 32,744,579 字节，
+`_re/jar_check.py` 17/17），TS 单测 139/139。活测全绿：`verify_14` c19 49/49、
+r19 47/47、g19 80/80、故障转移 13/13；`host_seed_live` 126/126；
+`stageopts_live` 154/154；`strings_live` 13/13；`rf1_live` 7/7；
+`rf1_x86` 8/8（x86 的 pivot、extc2、winhttp 带着掩码上线、回话）；
+`defaults_14` 32/32（x86 的 spawnto 标记睡眠中被掩，129 次扫描 0 次明文）。
+重跑时有三个测试脚本的期望还写着头一版的事实（x86 映像大小、“x86 没有
+掩码”、GBK 控制台打印异或过的节名），改的是测试，不是代码。
+
+**坑**：`5586ddf` 在 x86 上没编过——`sleepmask_gen3.cpp(935): error C3861:
+'g3_engine_ready'`（CI run 47639000834：x86 job 红、x64 job 绿）。
+`gen3_wait_pipe` 改成共用后，给 x86 新加的 `g3x_init` / `g3_engine_ready`
+还写在文件尾。修 = 挪到和 x64 对称的位置；`tools/pp_check.py --order` 从此
+检查“先定义后使用”（拿 `5586ddf` 验证过它报得出这条）。
+
+**限制**
+
+- x86 窗口没有调用栈伪装：等待时栈是 beacon 自己的 `Sleep` 帧（x64 有伪造
+  CONTEXT）。
+- x86 仍没有 BeaconGate，也没有 4.10+ 的用户掩码对象路径。
+- x86 的掩码时间轴只在 HTTP plain 槽上量过（`beacon.dll`）；pivot / dnsb /
+  extc2 / winhttpb 的 x86 变体和 `gen3_wait_pipe` 的 x86 路径过了编译与回归
+  链里各自的上线、任务项，没有单独的掩码时间轴活测。
+- 旧问题未动：`G3_IO` 在 `G3_MASKCTX` 里先用后定义，只影响开 `G3_TRACE`
+  的追踪构建（CI 不编）。
+
+## 16. 映射后的头页：擦还是换——检测器实测（2026-12-06，raw-first 3c）
+
+**问题**：模块践踏后 beacon 自己的 PE 头留在宿主基址上（R 页）。映射后把它
+擦掉，还是换回宿主自己的头？
+
+**测法**（`_re/header_scan.py`）：x64 raw 载荷注入 notepad，按种子落到三个
+宿主（`UIRibbonRes.dll` / `shellstyle.dll` / `spwizimg.dll`）；四种头页——
+原样、只抹 `MZ` 与 NT 签名（stomp）、整页清零（wipe）、宿主自己的头页
+（host）——由测量脚本从外部写进 beacon 内存，扫完还原。扫描器：Moneta64
+1.0、pe-sieve 默认、pe-sieve 激进（`/data 3 /iat 3 /shellc 1 /obfusc 2
+/threads`）。每个测量点的状态用采样线程对载荷文件确认：睡着 = `.data` 是
+密文；醒着 = 主线程在干活、`.data` 是明文（`shell` 任务的 fork&run 准备期，
+进程被 `SuspendThread` 挂起，扫完恢复——这个 beacon 的 job 不留线程，醒着
+不会自己持续）。
+
+**结果**（部署构建 `5765fd3`：睡着 12 点、醒着 12 点，全部有效；睡着另在
+上一构建上有 24 点，结论相同；每一格的退出码都是 2）：
+
+| 头页 | 状态 | Moneta | pe-sieve 默认 | pe-sieve 激进（可疑项总数） |
+|---|---|---|---|---|
+| 原样 | 睡 / 醒 | +x 不一致 ×2、Modified PE header、Modified code ×2 | Replaced 1；重建出 794,624 字节的完整 PE | 3–4 / 1 |
+| stomp | 睡 / 醒 | 同上 | Other 1 + Implanted 1；仍重建出 794,624 字节 | 6 / 4 |
+| wipe | 睡 / 醒 | 同上 | Other 1；只倒出 4096 字节的零 | 7 / 4 |
+| host | 睡 / 醒 | 同上 | Hooked 1；按宿主布局倒出 393,216 字节 | 3 / 1 |
+
+**Moneta 的 `Modified PE header` 只看头页是不是变成了私有页**：对干净
+notepad 里正常加载的模块，用一模一样的字节重写头页，这一条立刻出现
+（`_re/moneta_private_test.py`）。所以事后擦或换都去不掉它，只有加载器从头
+到尾不写头页才行（那种情况下它会消失——这是由两次测量推出来的，没有单独
+实测）。
+
+**功能侧**（头页形态留在原处、beacon 继续跑，12/12）：四种形态下 `pwd`
+都回话（4.1–4.3 秒），之后掩码照常（10 秒里 100% 的采样是密文），BOF 照常，
+BOF 之后掩码仍照常，再 `pwd` 仍回话。差别只有 `binfo`：wipe 没有映像那一
+行，host 打的是宿主的映像（`SizeOfImage=843776 sections=2`）。
+
+**读码——运行期还读自己头页的地方**
+
+- 每次睡眠：`g3_snapshot_blocks`（`src/sleepmask_gen3.cpp:258-263`）从头页
+  取 `.text` 的范围和 `SizeOfImage`。头页清零后 `SizeOfImage` 读成 0，
+  “映像范围内的跟踪堆记录不重复掩码”这条规则跟着失效。模块践踏的 DLL 形态
+  下堆不在映像里，所以上面的实测没事；own-exe 形态（映像是一整块私有区，
+  堆块在映像范围内）会双重加密——代码注释里 Round 12 的那个故障。**读码
+  推的，没有实测。**
+- 掩码段表的推导（`src/gargleint.cpp:25` `gargle_own_sections`）：首次睡眠、
+  把 BOF 当用户睡眠掩码对象加载时（`src/boff.cpp:1154`，`conv == 1`）、
+  BOFWIN 构建每次 BOF 之后。换进宿主的头之后一旦重推导，段表就是宿主的，
+  `.data` 不再被掩——**推论，没有实测**（这次用的普通槽，普通 BOF 不触发
+  重推导）。清零的头让推导失败，退回生成器给的表。
+- `binfo` 与 4.10+ 用户掩码对象拿到的 `BEACON_INFO`（`src/beacon_info.cpp:101`、
+  `src/datastore.cpp:359`）。
+- init 期（`register_exception_tables`、`container_release`、首次建表）：加载
+  器在 init 之前就擦头的话，这些读到的都是零。这次测不到。
+
+**结论**：没有哪一种头页形态改变检测结论（48 个测量点全部 exit 2，Moneta
+的四条标签在所有形态下一样）。形态只改变 pe-sieve 的标签和它能倒出什么：
+原样和 stomp 被重建出完整的 beacon PE；wipe 什么都不留下，但激进模式下的
+可疑项最多；host 可疑项最少、头页与磁盘上的宿主一致。头页对 beacon 自己
+是活的，所以擦或换都不是“写一页”的事：要做，就得让 beacon 的头信息走
+私有副本、加载器不写头页，按 host 做；不做 wipe。
