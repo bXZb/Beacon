@@ -25,13 +25,18 @@ exit status 0 = the object can be used, 1 = it cannot, 2 = bad arguments."""
 import struct
 import sys
 
-# wide name, and the SizeOfImage measured for it on Windows 10 19044
+# wide name, and the SizeOfImage measured for it on Windows 10 19044 - the
+# loader's own table (bw_host_size in udrl/ReflectiveLoader.c), smallest
+# first. raw-first step 3b: the seed picks among the best fits, so the list
+# is the non-Guard-CF system DLLs nearest the beacon's size
+# (_re/host_candidates.py <dir> <min> <max>); msvcr100.dll was in the x64
+# list until then and is not in System32 here at all.
 HOSTS = {
-    "x64": [("spwizimg.dll", 0x598000), ("shellstyle.dll", 0x11C000),
-            ("msvcr100.dll", 0x0D2000), ("UIRibbonRes.dll", 0x0CE000)],
-    "x86": [("shellstyle.dll", 0x11C000), ("AuthFWSnapin.dll", 0x4E6000),
-            ("mswdat10.dll", 0x0D9000), ("msvbvm60.dll", 0x15D000),
-            ("msjet40.dll", 0x18A000)],
+    "x64": [("UIRibbonRes.dll", 0x0CE000), ("fhuxpresentation.dll", 0x0E2000),
+            ("shellstyle.dll", 0x11C000), ("spwizimg.dll", 0x598000)],
+    "x86": [("msjetoledb40.dll", 0x083000), ("ir50_qcoriginal.dll", 0x08B000),
+            ("msrepl40.dll", 0x09E000), ("mswstr10.dll", 0x0A1000),
+            ("shellstyle.dll", 0x11C000), ("AuthFWSnapin.dll", 0x4E6000)],
 }
 REL32 = {"x64": 4, "x86": 20}
 MACHINE = {"x64": 0x8664, "x86": 0x14C}
