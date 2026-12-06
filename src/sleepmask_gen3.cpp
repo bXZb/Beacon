@@ -801,13 +801,13 @@ static void g3_mask_all_cb(void * vctx)
 }
 
 #if defined(_M_X64)
-/* ---------------- x64 entry: the spoofed window ---------------- */
-
 /* the engine is ready, or made ready: what gen3_wait_pipe needs on this arch */
 static BOOL g3_engine_ready(void)
 {
 	return g_inited || g3_init();
 }
+
+/* ---------------- x64 entry: the spoofed window ---------------- */
 
 BOOL gen3_sleep(DWORD time)
 {
@@ -891,6 +891,23 @@ BOOL gen3_sleep(DWORD time)
 	for (i = 0; i < (int)sizeof(mctx); i++)
 		((unsigned char *)&mctx)[i] = 0;
 	return TRUE;
+}
+
+#else /* x86's engine needs one thing, and the pipe wait below asks for it here */
+
+static BOOL g3x_inited;
+
+static BOOL g3x_init(void)
+{
+	g_sf032 = (G3_SF032)GetProcAddress(GetModuleHandleA("advapi32.dll"), "SystemFunction032");
+	return g_sf032 != NULL;
+}
+
+static BOOL g3_engine_ready(void)
+{
+	if (!g3x_inited)
+		g3x_inited = g3x_init();
+	return g3x_inited;
 }
 
 #endif /* _M_X64 */
@@ -1009,23 +1026,8 @@ int g3_snapshot_for_bofwin(G3_HEADER_BLOCK * out, int max, DWORD * text_span)
        * ~2.5 KB against a ~2 KB margin (the official x86 stager's stage
        * buffer, 247840 bytes). That cap is gone - x86 stageless is delivered
        * raw - and the official sleepmask BOF crashes in WOW64 (blob+0x3b), so
-       * this engine is the only mask x86 has. */
-
-static BOOL g3x_inited;
-
-static BOOL g3x_init(void)
-{
-	g_sf032 = (G3_SF032)GetProcAddress(GetModuleHandleA("advapi32.dll"), "SystemFunction032");
-	return g_sf032 != NULL;
-}
-
-/* the engine is ready, or made ready: what gen3_wait_pipe needs on this arch */
-static BOOL g3_engine_ready(void)
-{
-	if (!g3x_inited)
-		g3x_inited = g3x_init();
-	return g3x_inited;
-}
+       * this engine is the only mask x86 has. The engine's init (g3x_init,
+       * g3_engine_ready) stands above the pipe wait, which uses it. */
 
 typedef void (WINAPI *G3X_SLEEP)(DWORD);
 
