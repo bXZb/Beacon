@@ -1,10 +1,12 @@
 /* 4.9.1 Guardrails 解掩码的可执行规格。
  *
- * 编码器按 BeaconGuardrails.java / BeaconPayload.java 逐条翻译：
- *   toPatch → quickChecksum → XOR 0x2E → hashWithUsername/Computer/Domain/LocalIP
+ * 编码器按 BeaconGuardrails.java / BeaconPayload.java / ConfigBlock.java 逐条翻译：
+ *   toPatch → ConfigBlock.seed → quickChecksum → ConfigBlock.obfuscate（尾部 8 字节
+ *     是明文种子，之前的每一字节异或密钥流）→ hashWithUsername/Computer/Domain/LocalIP
  *     （均为 mask_forwards）→ buildGuardPatch = mask_forwards(guard, [0x8A])
  *     再 mask_backwards(guard, hashed_settings)
  * 与 settings.cpp 的解码实现独立，防止编解码抄同一份 XOR 而双双写错仍绿。
+ * 校验和覆盖解码后的整块（表、填充、明文种子）：种子必须在取校验和之前写进尾部。
  *
  * 手算黄金向量（6144B，前 8 字节 00 01 00 01 00 02 00 05，其余 0）：
  *   quickChecksum = 19
@@ -12,6 +14,7 @@
 #include "test_harness.h"
 #include <Windows.h>
 #include <string.h>
+#include "../src/lit.h"   /* XLIT_MUL / XLIT_ADD：密钥流的步进 */
 #include "beacon.h"
 
 extern char myargs[];
@@ -63,6 +66,22 @@ static unsigned int java_quick_checksum(const unsigned char * data, int len) {
 	return (unsigned int)sum;
 }
 
+/* Java ConfigBlock.obfuscate: the last CFG_SEED_SIZE bytes of the block are
+ * the seed and stay in the clear; every byte before them is XORed with a key
+ * stream stepped once per byte (h = h * M + A, key = the top byte of h). The
+ * seed is read little endian, the way the beacon's memcpy reads it. */
+#define CFG_SEED_SIZE 8
+static void java_config_obfuscate(unsigned char * block, int len) {
+	unsigned long long h = 0;
+	int i;
+	for (i = 0; i < CFG_SEED_SIZE; i++)
+		h |= (unsigned long long)block[len - CFG_SEED_SIZE + i] << (8 * i);
+	for (i = 0; i < len - CFG_SEED_SIZE; i++) {
+		h = h * XLIT_MUL + XLIT_ADD;
+		block[i] = (unsigned char)(block[i] ^ (unsigned char)(h >> 56));
+	}
+}
+
 static void restore_guard_magic(void) {
 	memset(guard_region, 0, TS_GUARD_REGION);
 	memcpy(guard_region, kGuardMagic, sizeof(kGuardMagic) - 1);
@@ -74,13 +93,16 @@ static void reset_blob_and_env(void) {
 	settings_set_env_override(NULL, NULL, NULL, 0);
 }
 
-/* index 1 = TYPE_SHORT value. Returns checksum of the 6144-byte plaintext. */
+/* index 1 = TYPE_SHORT value, a fixed seed in the tail (Java: Settings.toPatch,
+ * then ConfigBlock.seed). Returns checksum of the 6144-byte plaintext - the
+ * seed included, as quickChecksum is taken after the seed is in. */
 static unsigned int fill_plain_setting1(unsigned char * blob, unsigned short value) {
 	memset(blob, 0, TS_SETTINGS_BLOB);
 	put_u16(blob, 1);
 	put_u16(blob + 2, 1);
 	put_u16(blob + 4, 2);
 	put_u16(blob + 6, value);
+	memcpy(blob + TS_SETTINGS_BLOB - CFG_SEED_SIZE, "\xef\xcd\xab\x89\x67\x45\x23\x01", CFG_SEED_SIZE);
 	return java_quick_checksum(blob, TS_SETTINGS_BLOB);
 }
 
@@ -125,17 +147,48 @@ TEST(guardrails_checksum_formula_matches_hand_vector) {
 	CHECK(java_quick_checksum(blob, TS_SETTINGS_BLOB) == 19);
 }
 
-TEST(guardrails_unpatched_magic_parses_like_4_5) {
-	unsigned char blob[4096];
-	unsigned char * p;
+/* No guard entry at all - the region is nothing but its magic - and the
+ * settings still come through the stream. (The 4.5 shape this test used to
+ * check, a 4096-byte block under the whole-block XOR 0x2E, is nothing the
+ * beacon reads any more: the block is 6144 bytes and its seed is in the last
+ * 8 of them - settings_block_is_not_the_stock_encoding_any_more.) */
+TEST(guardrails_unpatched_magic_parses) {
+	unsigned char blob[TS_SETTINGS_BLOB];
 	reset_blob_and_env();
-	memset(blob, 0, sizeof(blob));
-	p = blob;
-	put_u16(p, 1); put_u16(p + 2, 1); put_u16(p + 4, 2); put_u16(p + 6, 0x0102);
-	for (int i = 0; i < 4096; i++) blob[i] ^= 0x2E;
+	fill_plain_setting1(blob, 0x0102);
+	java_config_obfuscate(blob, TS_SETTINGS_BLOB);
 	memcpy(myargs, blob, sizeof(blob));
 	settings_init(NULL);
 	CHECK(setting_short(1) == 0x0102);
+	reset_blob_and_env();
+}
+
+/* The checksum is taken over the block as the beacon reads it back: table,
+ * filler, and the seed in the clear. A seed written after the checksum was
+ * taken fails closed - ConfigBlock.seed has to come before quickChecksum in
+ * BeaconPayload.java, and this is what says so if the two are ever swapped. */
+TEST(guardrails_late_seed_fails_closed) {
+	unsigned char settings[TS_SETTINGS_BLOB];
+	unsigned char hashed[TS_SETTINGS_BLOB];
+	unsigned char guard[TS_GUARD_BLOB];
+	unsigned int csum;
+	unsigned char * gp;
+	reset_blob_and_env();
+	csum = fill_plain_setting1(settings, 0x1234);
+	memset(settings + TS_SETTINGS_BLOB - CFG_SEED_SIZE, 0x5A, CFG_SEED_SIZE); /* a seed that came late */
+	memcpy(hashed, settings, TS_SETTINGS_BLOB);
+	java_config_obfuscate(hashed, TS_SETTINGS_BLOB);
+	java_mask_forwards(hashed, TS_SETTINGS_BLOB, (const unsigned char *)"alice", 5);
+	memset(guard, 0, sizeof(guard));
+	gp = guard;
+	gp = append_short_entry(gp, 5, 1);
+	gp = append_int_entry(gp, 9, csum + 1);
+	(void)gp;
+	seal_guard(guard, hashed);
+	install_blobs(hashed, guard);
+	settings_set_env_override("alice", "pc", "", 0);
+	settings_init(NULL);
+	CHECK(setting_short(1) == 0);
 	reset_blob_and_env();
 }
 
@@ -146,7 +199,7 @@ TEST(guardrails_empty_patch_no_env_hash_parses) {
 	reset_blob_and_env();
 	fill_plain_setting1(settings, 0x0102);
 	memcpy(hashed, settings, TS_SETTINGS_BLOB);
-	for (int i = 0; i < TS_SETTINGS_BLOB; i++) hashed[i] ^= 0x2E;
+	java_config_obfuscate(hashed, TS_SETTINGS_BLOB);
 	memset(guard, 0, sizeof(guard)); /* terminator at [0..1] */
 	seal_guard(guard, hashed);
 	install_blobs(hashed, guard);
@@ -165,7 +218,7 @@ TEST(guardrails_username_exact_unmasks) {
 	reset_blob_and_env();
 	csum = fill_plain_setting1(settings, 0x1234);
 	memcpy(hashed, settings, TS_SETTINGS_BLOB);
-	for (int i = 0; i < TS_SETTINGS_BLOB; i++) hashed[i] ^= 0x2E;
+	java_config_obfuscate(hashed, TS_SETTINGS_BLOB);
 	java_mask_forwards(hashed, TS_SETTINGS_BLOB, key, 5);
 	memset(guard, 0, sizeof(guard));
 	gp = guard;
@@ -190,7 +243,7 @@ TEST(guardrails_username_suffix_uses_first_n_chars) {
 	reset_blob_and_env();
 	csum = fill_plain_setting1(settings, 0x2222);
 	memcpy(hashed, settings, TS_SETTINGS_BLOB);
-	for (int i = 0; i < TS_SETTINGS_BLOB; i++) hashed[i] ^= 0x2E;
+	java_config_obfuscate(hashed, TS_SETTINGS_BLOB);
 	java_mask_forwards(hashed, TS_SETTINGS_BLOB, key, 5);
 	memset(guard, 0, sizeof(guard));
 	gp = guard;
@@ -215,7 +268,7 @@ TEST(guardrails_username_prefix_uses_last_n_chars) {
 	reset_blob_and_env();
 	csum = fill_plain_setting1(settings, 0x3333);
 	memcpy(hashed, settings, TS_SETTINGS_BLOB);
-	for (int i = 0; i < TS_SETTINGS_BLOB; i++) hashed[i] ^= 0x2E;
+	java_config_obfuscate(hashed, TS_SETTINGS_BLOB);
 	java_mask_forwards(hashed, TS_SETTINGS_BLOB, key, 5);
 	memset(guard, 0, sizeof(guard));
 	gp = guard;
@@ -241,7 +294,7 @@ TEST(guardrails_full_chain_user_computer_domain_ip) {
 	reset_blob_and_env();
 	csum = fill_plain_setting1(settings, 0xABCD);
 	memcpy(hashed, settings, TS_SETTINGS_BLOB);
-	for (int i = 0; i < TS_SETTINGS_BLOB; i++) hashed[i] ^= 0x2E;
+	java_config_obfuscate(hashed, TS_SETTINGS_BLOB);
 	/* TS order: user, computer, domain, ip */
 	java_mask_forwards(hashed, TS_SETTINGS_BLOB, (const unsigned char *)"bob", 3);
 	java_mask_forwards(hashed, TS_SETTINGS_BLOB, (const unsigned char *)"workstn", 7);
@@ -275,7 +328,7 @@ TEST(guardrails_wrong_username_fails_closed) {
 	reset_blob_and_env();
 	csum = fill_plain_setting1(settings, 0x1234);
 	memcpy(hashed, settings, TS_SETTINGS_BLOB);
-	for (int i = 0; i < TS_SETTINGS_BLOB; i++) hashed[i] ^= 0x2E;
+	java_config_obfuscate(hashed, TS_SETTINGS_BLOB);
 	java_mask_forwards(hashed, TS_SETTINGS_BLOB, (const unsigned char *)"alice", 5);
 	memset(guard, 0, sizeof(guard));
 	gp = guard;
@@ -300,7 +353,7 @@ TEST(guardrails_checksum_mismatch_fails_closed) {
 	reset_blob_and_env();
 	csum = fill_plain_setting1(settings, 0x1234);
 	memcpy(hashed, settings, TS_SETTINGS_BLOB);
-	for (int i = 0; i < TS_SETTINGS_BLOB; i++) hashed[i] ^= 0x2E;
+	java_config_obfuscate(hashed, TS_SETTINGS_BLOB);
 	java_mask_forwards(hashed, TS_SETTINGS_BLOB, (const unsigned char *)"alice", 5);
 	memset(guard, 0, sizeof(guard));
 	gp = guard;
