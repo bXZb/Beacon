@@ -32,14 +32,15 @@ import sys
 # <dir> <min> <max> <x64|x86>): built for that architecture, not Guard CF,
 # every page of the image backed by a section. That is three on x64 (415 x64
 # DLLs of these sizes are Guard CF; msvcr100.dll, in the list until then, is
-# not in System32 here, and fhuxpresentation.dll, tried for a day, is a
-# 32-bit file there).
+# not in System32 here, fhuxpresentation.dll, tried for a day, is a 32-bit
+# file there, and AuthFWSnapin.dll, in the x86 list from the start, has a
+# page no section backs at +0x1000 - nothing can commit it in a mapping).
 HOSTS = {
     "x64": [("UIRibbonRes.dll", 0x0CE000), ("shellstyle.dll", 0x11C000),
             ("spwizimg.dll", 0x598000)],
     "x86": [("msjetoledb40.dll", 0x083000), ("ir50_qcoriginal.dll", 0x08B000),
             ("msrepl40.dll", 0x09E000), ("mswstr10.dll", 0x0A1000),
-            ("shellstyle.dll", 0x11C000), ("AuthFWSnapin.dll", 0x4E6000)],
+            ("shellstyle.dll", 0x11C000)],
 }
 REL32 = {"x64": 4, "x86": 20}
 MACHINE = {"x64": 0x8664, "x86": 0x14C}
