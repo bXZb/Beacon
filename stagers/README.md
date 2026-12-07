@@ -12,7 +12,7 @@ the stage for bind and the pipe (`xor.bin`, `xor64.bin`) and the NetBIOS
 encoding the DNS one wanted (`netbios.bin`).
 
 Not a stager, but built here the same way: `xor.c`, the decoder that
-`&encode("xor", arch, data)` puts in front of a payload on the team server
+`&encode(data, "xor", arch)` puts in front of a payload on the team server
 (`xor.x86.s0.bin`, `xor.x64.s0.bin`). It took the place of `xor.bin` (1,120
 variants of one Metasploit decoder, 47 KB) and `xor64.bin`.
 
