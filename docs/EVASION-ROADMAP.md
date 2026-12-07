@@ -1201,3 +1201,106 @@ BOF 之后掩码仍照常，再 `pwd` 仍回话。差别只有 `binfo`：wipe �
 可疑项最多；host 可疑项最少、头页与磁盘上的宿主一致。头页对 beacon 自己
 是活的，所以擦或换都不是“写一页”的事：要做，就得让 beacon 的头信息走
 私有副本、加载器不写头页，按 host 做；不做 wipe。
+
+## 17. 自研 stager：HTTP / HTTPS × x86 / x64（2026-12-07，raw-first 4a）
+
+**问题**：官方的四个 HTTP/HTTPS stager（`httpstager{,64}.bin`、
+`httpsstager{,64}.bin`，780–909 字节）是 Metasploit `block_api` shellcode，
+端口、主机、URI、UA、头按固定偏移以**明文**打进去，明文放在 jar 里；stage
+前面还带一个解码桩（`xor.bin` / `xor64.bin`）。
+
+**做法**（`stagers/`：`stager.h`、`core.c`、`http.c`、`build.py`、
+`config.py`、`selftest.py`、`coff.py`、`hashes.py`；细节在 `stagers/README.md`）：
+
+- 一份源码出两个架构，每个协议 × 架构 × 种子一个 blob（种子 0–3）。种子
+  决定哈希族（初值、乘数、旋转）、配置的一对魔数、每个 API 的哈希、结构体
+  字段组的顺序，以及几处等价的代码形状——两个种子的差别不只在常数上
+  （4 字节 shingle 的 Dice 相似度有上限，`build.py` 管）。
+- **代码里没有配置**。TS 每次导出在一个 blob 后面追加配置块：`u32 magic0,
+  u32 magic1, u16 body_len, u16 version, u32 key`，然后是异或过的 TLV 记录
+  （端口、skip、flags、mode、host、URI、UA、其余头；DNS 后缀和管道名留给
+  4b）。key 每次导出随机。stager 从代码起点按 4 字节向后扫这对魔数，
+  **就地读、不写自己的映像**。
+- 自包含纪律与 `udrl/ReflectiveLoader.c` 相同（无字符串字面量、无静态数据、
+  无 CRT、无直接 Win32 调用、只有 REL32）。`build.py` 不收：超墙（2048）、
+  数据节、非 REL32 重定位、没人调的函数、Metasploit 序言、拼出来的 API 名、
+  两次构建不一致、种子之间过像。
+- stage 的线上格式去掉了解码桩：`[key][length ^ key][链式异或的 u32]`，
+  stager 自己解码（TS 侧就是 `encoders.XorEncoder.encode`，原样复用）。stage
+  缓冲 16 MB 保留、边收边按 64 KB 提交。
+- 线程的退出码说明失败在哪一步（`0xE001` 没有配置、`0xE002`/`0xE003`
+  kernel32、`0xE010`/`0xE011` 协议模块、`0xE020` 缓冲、`0xE030+n` I/O 第 n
+  步、`0xE040`/`0xE041` stage 不对）。不调 `ExitThread`（它在 kernel32 里是
+  转发项），直接返回。
+- CI：`udrl` job 的两个架构腿各加一步构建和一步自测——runner 上起 mock
+  （HTTP、自签证书的 HTTPS），把 blob 注入 notepad、读线程退出码；stage 是
+  几十字节的自写机器码，把自己的字加起来后返回，返回值的低字节混在退出码里。
+
+**尺寸**（MSVC，CI run 47770721099，提交 `bc5969d`）：
+
+| | s0 | s1 | s2 | s3 | 官方 |
+|---|---|---|---|---|---|
+| http x64 | 1851 | 1851 | 1879 | 1859 | 874 |
+| https x64 | 1891 | 1899 | 1923 | 1903 | 909 |
+| http x86 | 1489 | 1477 | 1505 | 1493 | 780 |
+| https x86 | 1533 | 1521 | 1549 | 1537 | 817 |
+
+墙 2048，最大余量 125 字节。比官方大约一倍；换来的是代码里没有明文配置、
+每次导出都不同。同一轮里 zig 的 clang 比 MSVC 每 blob 小约 100 字节（x64）。
+
+**两个只有活测抓到的根因**（当时自测都是绿的）：
+
+1. **stager 不能写自己的映像。** 官方 Windows Executable 壳把载荷解码进
+   自己的缓冲、设成 `PAGE_EXECUTE_READ`、再起线程。配置原来是就地解码的，
+   从每一种 RWX 启动器都正常，放进 staged EXE 就 `0xC0000005`。现在配置解码
+   进 `struct stg` 里自己的缓冲（五个字符串各 512 字节，NUL 算在内；上限三边
+   一致——C、Python、TS 都是含 NUL ≤ 512，由 TS 的单测抓出 C 少给一字节后
+   统一），**自测的每一个 blob 都在 `PAGE_EXECUTE_READ` 映射下跑**。
+2. **记录头也是异或的。** 去掉就地解码时，记录的 tag 和长度还在按明文读：
+   每个 blob 读到 tag 0、长度 0x5A15，第一条就跳过并返回成功，带着空主机名
+   去连（`0xE032`），可写内存下一样。记录头现在一次 32 位读、密钥按记录位置
+   旋过去；头对不上（记录超出 body、整数不是 2/4 字节）就是没有配置
+   （`0xE001`），不带着半份配置跑。
+
+顺带两个被编译器坑的：异或拷贝循环被 clang 向量化成 `.rdata` 里的 shuffle
+mask，按 tag 的五路分支被编成 `.rdata` 跳转表——都是静态数据，`build.py`
+一个都不收。改成逐字节 `volatile` 写、五个缓冲等长连续走一个调用点。
+
+**自测**（每个架构 60 例，runner 上全过）：http 的 plain / preamble（跳 23）/
+large（600 KB）/ raw（外部监听器）/ noconfig / short / badstage，加配置块的四条
+边界（511 字符的字符串整个缓冲读全且请求带着它、512 字符被拒、600 字符被拒、
+3 字节的整数被拒、声称超出 body 的记录被拒）；https 的 plain / preamble / large。
+
+**TS 侧与活测**（jar 32,778,432 字节，TS 单测 160/160）：
+
+- `_re/stager_live.py` **21/21**：16 个导出都是出厂的 blob + 同变体的块（块
+  用 beacon 仓的 Python 读回来，端口 / 主机 / URI / UA 对得上；再导一次是同
+  一个 blob、另一个 key；搜不到主机、URI、UA、API 名）；不钉种子连导 12 次
+  （s0 ×2、s1 ×5、s2 ×2、s3 ×3）；16 例注入 notepad（`PAGE_EXECUTE_READ`
+  映射，线程从字节 0 起）全部上线、`pwd` 0.5–1.5 秒回话；staged EXE x86 /
+  x64、DLL x86 / x64（`rundll32 <dll>,StartW`）1.5–2.0 秒上线。
+- `_re/gen_payloads_test.py gp4`：两个载荷生成器对话框的全部格式 37/37
+  解回来；活测 8 上线 / 4 不上线 / 1 跳过——不上线的四个（stock 形态的
+  own-exe 和 hook、`rundll32 …,ReflectiveLoader` ×2）与 12-05 的基线是同
+  一组，跳过的是 Excel 的 scriptlet（本机没有 Excel）。PowerShell Command
+  经 cmd.exe 启动，3.5 秒上线。
+- 回归（同一个 jar）：`verify_14.sh 20` c20 49/49、r20 47/47、g20 80/80、
+  f20 13 PASS / 0 FAIL，exit=0（与基线 14 / 17 / 18 / 19 相同）；
+  `rf1_live.py s4m` 7/7；`rf1_x86.py s4n` 8/8。
+
+**代价与没做的**：
+
+- staged EXE / DLL 现在是 **约 320 KB** 的文件（324,096 / 328,704 / 324,096 /
+  328,192）：官方小壳的缓冲在头后面只有 1,036 字节，我方 stager 1.5–2 KB 放
+  不进，TS 量了缓冲后换成同一个壳的大缓冲版。要小文件，得做我方自己的
+  staged EXE/DLL 壳。反汇编确认：壳只从内存取载荷（派生进程从命名管道读
+  它），没有读自己文件 overlay 的路径——所以“放到文件尾上”从来没用过。
+- 压缩式 PowerShell 一行命令（`-EncodedCommand`）对 1.5–2 KB 的 stager 是
+  9,800–12,000 字符，超过 cmd.exe 的 8,191（官方 stager 是 7,500，刚好压
+  线）。TS 侧给“贴到命令提示符用”的输出（载荷生成器的 PowerShell Command、
+  `&build_ps_command`）加了回退：压缩式放得下就用它，放不下就把打包后的
+  脚本以 `-c "..."` 直接放在命令行上——实测 x64 4,043、x86 3,887 字符，经
+  cmd.exe 启动，3.5 秒上线（`_re/gen_payloads_test.py gp4`）。WMI、psexec、
+  `&powershell` 不变。
+- DNS、SMB 管道、bind 的 stager 和三个桩（`xor.bin`、`xor64.bin`、
+  `netbios.bin`）还是官方的——4b / 4c。
