@@ -157,7 +157,11 @@ def main():
     ap.add_argument("--max-sim", type=float, default=0.75)
     ap.add_argument("--zig", default=str(ZIG_DEFAULT))
     a = ap.parse_args()
-    here = Path(a.out)
+    # absolute: the compiler runs with stagers/ as its working directory, and
+    # its include and output paths are handed over as they are written here
+    # (the first CI round gave cl a relative /I from the repository's root:
+    # "Cannot open include file: 'hashes.h'")
+    here = Path(a.out).resolve()
     work = here / "_work"
     work.mkdir(parents=True, exist_ok=True)
     protos = a.protos or [p for p, (_d, archs) in PROTOS.items()
