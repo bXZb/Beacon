@@ -14,9 +14,12 @@ The block (stagers/stager.h):
                                body byte i is XORed with key >> ((i & 3) * 8)
 
     tag  length  meaning
-    1    2       port, host byte order
-    2    2       skip: bytes the profile puts in front of the stage
-    3    4       flags: the protocol's own (HttpOpenRequestA flags, ...)
+    1    2       port, host byte order (bind tcp: the port the stager listens
+                  on; http: the stager host's)
+    2    2       skip: the profile's preamble in front of the stage - bytes
+                  (.http-stager.server.output prepend) or, for dns, characters
+                  (.dns-beacon.dns_stager_prepend)
+    3    4       flags: the protocol's own (HttpOpenRequestA flags)
     4    4       mode: 0 decode the stage, 1 call what arrived as it is
     5    4       bind host, as sockaddr_in wants it (network byte order)
     6    4       garbage: bytes in front of the stage (bind tcp)
@@ -24,7 +27,9 @@ The block (stagers/stager.h):
     8    var     uri (with its query string)
     9    var     user agent
     10   var     the other headers, "Name: value\\r\\n" each
-    11   var     the rest: the pipe name, the DNS query suffix
+    11   var     extra: the pipe's full name (\\.\pipe\<name>; the stager is its
+                  server) or the DNS question's suffix behind the counter
+                  (.stage.<id>.<domain>, or <subhost>.<domain>)
 
 A string record is at most 512 bytes, its NUL included (LIMITS below,
 stager.h's STG_L_STR). The stager decodes into buffers of that size, not

@@ -329,6 +329,12 @@ __declspec(noinline) unsigned long __cdecl stg_entry(void * code) {
 #elif defined(STG_PROTO_HTTPS)
 #define STG_SSL 1
 #include "http.c"
+#elif defined(STG_PROTO_DNS)
+#include "dns.c"
+#elif defined(STG_PROTO_PIPE)
+#include "pipe.c"
+#elif defined(STG_PROTO_BIND)
+#include "bind.c"
 #else
 #error "no protocol: build.py defines one STG_PROTO_*"
 #endif

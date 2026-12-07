@@ -42,7 +42,9 @@
  *         u32 key, u32 length ^ key, u32 words...
  *     and the stager decodes it itself: encoders.XorEncoder on the team
  *     server, stg_go here. A word on the wire is the running key; the plain
- *     word is it XOR the key before it, which then becomes the new key;
+ *     word is it XOR the key before it, which then becomes the new key.
+ *     http, https, bind tcp and the pipe get it as it is; dns gets it
+ *     spelled in base32, five bits to a TXT character (dns.c);
  *   - the stage buffer is 16 MB reserved and committed as the stage arrives,
  *     not 4 MB committed up front. The reserve is the allocation's base, so
  *     the beacon frees all of it as before.
@@ -139,18 +141,26 @@ typedef unsigned long STG_PTR;
 #define STG_GRAN             0x00010000UL     /* what stg_commit commits in */
 
 /* configuration records (tag, reserved 0, u16 length, value); strings end
- * with a NUL that is part of the length */
-#define STG_T_PORT           1     /* u16, host order */
-#define STG_T_SKIP           2     /* u16, profile preamble in front of the stage */
-#define STG_T_FLAGS          3     /* u32, the protocol's own flags */
+ * with a NUL that is part of the length. What each protocol reads:
+ *   http, https  port (the stager host's), skip, flags (HttpOpenRequestA's),
+ *                mode, host, uri, ua, headers
+ *   dns (x86)    skip (CHARACTERS of dns_stager_prepend), mode, extra
+ *   pipe (x86)   mode, extra; the stager is the SERVER of that pipe
+ *   bind tcp     port, mode, bindhost, garbage; the stager LISTENS
+ * A record of a protocol this stager does not read is passed over. */
+#define STG_T_PORT           1     /* u16, host order: the listener's port (bind tcp), the stager host's (http) */
+#define STG_T_SKIP           2     /* u16: the profile's preamble in front of the stage - bytes (http), characters (dns) */
+#define STG_T_FLAGS          3     /* u32, the protocol's own flags (http: HttpOpenRequestA's) */
 #define STG_T_MODE           4     /* u32 */
-#define STG_T_BINDHOST       5     /* u32, network order */
-#define STG_T_GARBAGE        6     /* u32, bytes in front of the stage (bind tcp) */
+#define STG_T_BINDHOST       5     /* u32, network order (bind tcp: 127.0.0.1 as 0x0100007F) */
+#define STG_T_GARBAGE        6     /* u32, bytes in front of the stage (bind tcp: .bind_tcp_garbage) */
 #define STG_T_HOST           7     /* string */
 #define STG_T_URI            8     /* string */
 #define STG_T_UA             9     /* string */
 #define STG_T_HEADERS        10    /* string */
-#define STG_T_EXTRA          11    /* string: the pipe name, the DNS suffix */
+#define STG_T_EXTRA          11    /* string: the pipe's full name (\\.\pipe\<name>); the DNS suffix behind the
+                                    * counter (.stage.<id>.<domain>, or <subhost>.<domain>), as the team
+                                    * server writes it - its leading dot included where it has one */
 
 /* STG_T_MODE */
 #define STG_M_DECODE         0     /* [key][length ^ key][words]: decode, then call */

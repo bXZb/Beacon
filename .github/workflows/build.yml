@@ -394,19 +394,19 @@ jobs:
 
       # 2026-12-07, raw-first step 4: our own stagers (stagers/README.md).
       # The official 4.9.1 ones were Metasploit shellcode with the host, the
-      # URI and the headers patched in as plain text. One source per protocol
-      # (stagers/core.c + stagers/http.c), compiled per architecture and per
-      # seed; build.py takes the code out of the object the way the team
-      # server takes the loader out of the one above (the same contract), and
-      # is red on anything that would make a blob unusable or recognisable
-      # by its constants alone. The blobs go into the udrl artifact next to
-      # the loader: the team server ships them as resources (stagers/*.bin).
-      # The wall is 2048 (build.py's default). MSVC's sizes of run
-      # 47739928652, the first with the helpers plain static: x64 http
-      # 1723-1759 and https 1764-1804 bytes, x86 http 1320-1345 and https
-      # 1364-1389 - a quarter under the round before, which carried the
-      # bodies of six inline functions nobody called. The likeness bound
-      # (Dice over 4-byte shingles) is 0.75; the seeds measure 0.56-0.65.
+      # URI and the headers patched in as plain text. One body and one file
+      # per protocol (stagers/core.c + http.c, bind.c, pipe.c or dns.c),
+      # compiled per architecture and per seed; build.py takes the code out
+      # of the object the way the team server takes the loader out of the one
+      # above (the same contract), and is red on anything that would make a
+      # blob unusable or recognisable by its constants alone. The blobs go
+      # into the udrl artifact next to the loader: the team server ships them
+      # as resources (stagers/*.bin).
+      # The wall is 2048 (build.py's default). The likeness bound (Dice over
+      # 4-byte shingles) is 0.75; the four seeds' shapes go round in their
+      # own cycles (hashes.py ROUNDS) so that no two of them come near it:
+      # drawn from digests, two x86 https seeds measured 0.74 (run
+      # 47770721099). 2026-12-08: bind tcp (x64, x86), bind pipe and dns (x86).
       - name: Build stagers (${{ matrix.arch }})
         shell: pwsh
         run: |
@@ -435,12 +435,16 @@ jobs:
             udrl\_build\stagers\manifest.txt
             udrl\_build\stagers\_work\*\core.asm
 
-      # Every blob is run for real: into a notepad of its bitness, against a
-      # mock on 127.0.0.1 (HTTP and HTTPS), with a stage of ours that returns
-      # the sum of its own bytes in the thread's exit code. A stager that is
-      # built and not run is a stager whose configuration scan, API lookup or
-      # fetch nobody has seen work on this compiler - the faults of the
-      # first rounds were all of that kind (stagers/README.md).
+      # Every blob is run for real: into a notepad of its bitness, against
+      # something of the test's own on 127.0.0.1 (an HTTP / HTTPS mock; for the
+      # pipe and the bind TCP stagers a thread that stages them the way a
+      # beacon does), with a stage of ours that returns the sum of its own
+      # bytes in the thread's exit code. A stager that is built and not run is
+      # a stager whose configuration scan, API lookup or fetch nobody has seen
+      # work on this compiler - the faults of the first rounds were all of
+      # that kind (stagers/README.md). The DNS stager's cases need the system
+      # resolver pointed at a server of the test's (--dns-suffix); they are
+      # skipped here and run on the lab workstation.
       - name: Self-test stagers (${{ matrix.arch }})
         shell: pwsh
         run: |

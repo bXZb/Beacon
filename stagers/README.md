@@ -1,9 +1,22 @@
 # stagers
 
 Our own stagers for `windows/beacon_http` and `windows/beacon_https` (x86
-and x64), built here and run through `stagers/SelfTest` on the CI runner.
-They replace the four official ones - Metasploit `block_api` shellcode with
-the host, the URI and the headers patched into fixed offsets as plain text.
+and x64), `windows/beacon_bind_tcp` (x86 and x64), `windows/beacon_bind_pipe`
+(x86) and `windows/beacon_dns/reverse_dns_txt` (x86), built here and run
+through `stagers/selftest.py` on the CI runner (the DNS one on the lab
+workstation: it needs the system resolver pointed at a server of the test's).
+They replace the eight official ones - Metasploit `block_api` shellcode with
+the host, the URI, the pipe name or the query name patched into fixed
+offsets as plain text - and the three decoder stubs that went in front of
+the stage for bind and the pipe (`xor.bin`, `xor64.bin`) and the NetBIOS
+encoding the DNS one wanted (`netbios.bin`).
+
+| listener | stager | file | arch | what fetches the stage |
+|---|---|---|---|---|
+| beacon_http / beacon_https | `http.*.s?.bin`, `https.*.s?.bin` | `http.c` | x64, x86 | WinINet, one GET |
+| beacon_bind_tcp | `bind.*.s?.bin` | `bind.c` | x64, x86 | the stager listens on 127.0.0.1 and takes one connection |
+| beacon_bind_pipe | `pipe.x86.s?.bin` | `pipe.c` | x86 | the stager is the server of the pipe and takes one connection |
+| beacon_dns/reverse_dns_txt | `dns.x86.s?.bin` | `dns.c` | x86 | one TXT question at a time through the system's resolver |
 
 ## What a stager is here
 
@@ -37,6 +50,9 @@ record tags, the exit codes and the per-seed macros.
 | `stager.h` | contract, layouts, record tags, exit codes |
 | `core.c` | the entry, the configuration, the API lookup, the stage buffer, the hand-over; includes the protocol file at the end |
 | `http.c` | the HTTP and HTTPS stagers (`STG_PROTO_HTTP` / `STG_PROTO_HTTPS`, the latter with `STG_SSL`) |
+| `bind.c` | the bind TCP stager (`STG_PROTO_BIND`): listens, takes one connection, reads `[length][length][bytes]` |
+| `pipe.c` | the SMB pipe stager (`STG_PROTO_PIPE`): the server of the pipe, reads `[length][bytes]` |
+| `dns.c` | the DNS stager (`STG_PROTO_DNS`, x86): TXT questions, base32 |
 | `hashes.py` | per-seed constants and shapes; writes `hashes.h`; `hashes.py <seed>` prints them |
 | `config.py` | the configuration block and the stage's wire encoding, and the vectors Java is checked against |
 | `coff.py` | reads the COFF object and takes the code out the way the team server does (`pe/OBJExecutableSimple`) |
@@ -61,6 +77,7 @@ length), sha256`.
 ```
 python stagers/selftest.py --arch x64 --dir udrl\_build\stagers
 python stagers/selftest.py --arch x86 --dir udrl\_build\stagers
+python stagers/selftest.py --arch x86 --dir <build> --protos dns --dns-suffix doh1.boom.local
 ```
 
 Each blob with a configuration block goes into a notepad of its bitness
@@ -81,9 +98,52 @@ RWX launcher and died in a staged EXE.
          (600 KB: more than one commit), raw (the stage as it is - a foreign
          listener's), noconfig, short, badstage; and the head's bounds:
          string of 511 (a buffer's whole 512 bytes, read whole), string of
-         600, string of 512, number of 3 bytes, record past the body (the
-         last four: no configuration)
+         600, string of 512, number of 3 bytes, record past the body (one
+         byte of its last record short: no configuration)
   https  plain, preamble, large, against the self-signed certificate
+  pipe   plain, large, raw, noconfig, short (a length of 0), badstage,
+         truncated (the head says more than comes and the other end goes
+         away), oversized (a length the buffer has no room for) - a thread
+         of the test opens the stager's pipe the way a beacon told to stage
+         it does: the length as four bytes, the bytes 8192 at a time
+  bind   the same, and garbage (37 bytes in front of the stage), all
+         garbage, a host nobody can listen on - a thread of the test
+         connects the way a beacon told to stage it does: the length twice,
+         then the bytes
+  dns    plain, preamble (23 characters, skipped), large (600 KB in 3,765
+         questions), raw, noconfig, badstage, a last piece full to its
+         255th character (what follows it is an empty piece), lower case,
+         padding, a preamble inside the first piece, refused once (the
+         first question gets no answer: the stager waits a second and asks
+         the same one again), a character that is not base32 - a DNS server
+         of the test on 127.0.0.1:53 answers the way the team server does,
+         in pieces of 255 characters, and the counters it was asked for
+         are checked. It takes `--dns-suffix`: the system's resolver has to
+         hand questions for that domain to this machine (on the lab
+         workstation an NRPT rule does), and nothing here sets that up; on
+         the CI runner the cases are skipped.
+
+## What goes over the wire, and who is which end
+
+| listener | the stager | the party that stages | the package |
+|---|---|---|---|
+| http, https | client | the team server | GET on the stager URI; the profile's `prepend` (skipped by the skip record), then the stage |
+| bind tcp | **server**, listening on 127.0.0.1 | a beacon told to stage it (`TaskBeacon.StageTCP`; `commands.cpp`, `command_stage_payload`) | `u32 length, u32 length` (the same number twice), `.bind_tcp_garbage` bytes, the stage |
+| bind pipe | **server** of `\\.\pipe\<name>` | a beacon told to stage it (`TaskBeacon.StagePipe`; `command_stage_payload_smb`) | `u32 length`, the stage |
+| dns | client (the system's resolver) | the team server (`beacon/BeaconDNS`) | TXT pieces of 255 characters, one per question `<counter>.<suffix>`; a shorter piece is the last |
+
+"the stage" everywhere is `u32 key, u32 length ^ key, words` (above) - for
+dns, those bytes spelled in base32. The team server sent `XorEncode` (the
+decoder stub in front) to the bind and pipe stagers and NetBIOS to the DNS
+one before these existed.
+
+The official pipe stager was the server too, but a message pipe read until
+the client went away: a client that lingered held it there. Ours is told by
+the length when it is done and closes the handle. The official bind stagers
+read eight bytes and believed the first four; so does this. The official DNS
+stager asked the same questions (`<counter>.stage.<id>.<domain>`, TXT, the
+same "255 means another" rule) and had NetBIOS at four bits a character;
+base32 is five.
 
 ## The configuration head
 
@@ -95,7 +155,16 @@ The bound is the same in the three of them - a record of 512 bytes is
 taken, 513 is not - and the self-test says so on both sides of it.
 A head that does not hold together - a record longer than the body, a
 number that is not two or four bytes - is no configuration (`0xE001`): the
-stager does not run on half of one.
+stager does not run on half of one. (A few bytes too short even for the
+next record's head are no record, and are passed over.)
+
+Which records a protocol reads (`stager.h` has the table): http and https
+the port, skip, flags, mode, host, URI, user agent and headers; bind tcp the
+port, the mode, the bind host and the garbage; the pipe the mode and the
+pipe's full name (extra); dns the skip, the mode and the query suffix
+(extra) - `.stage.<id>.<domain>` with its leading dot, or
+`<subhost>.<domain>` without one, which is where the team server looks for
+its label.
 
 ## Vectors
 
@@ -142,8 +211,16 @@ families), the configuration's two magics, every API hash, the order of the
 `struct stg` field groups, and a few equivalent shapes of the same code
 (`STG_S_*`: the hash step, the decode loop, the walk direction over the
 exports, the order of the lookups, whether the buffer is reserved before or
-after `InternetOpenA`). No shape changes what the stager does; the self-test
-runs every seed.
+after the protocol's first call, how dns.c tries the base32 ranges and
+pipe.c / bind.c read the four bytes of a length). No shape changes what the
+stager does; the self-test runs every seed.
+
+Every shape goes round in its own cycle over the four seeds (`hashes.py`,
+`ROUNDS`), so that two seeds agree in one only by exception. They were drawn
+from the seed's digest first, and the first four seeds' draws came to: the
+export order the same for all of them, and seeds 2 and 3 the same in every
+drawn shape - under MSVC those two were 0.74 alike in x86 https, against the
+build's 0.75, and the DNS stager's four went over it.
 
 ## Rules of the code
 
@@ -218,4 +295,37 @@ a forwarder in kernel32, and the reflective loader returns too).
     table in `.rdata` (x86, three seeds of four): static data, not REL32 -
     `build.py` refused every blob. The stores go one byte at a time through
     a volatile pointer, and the five string buffers are equal and in a row
-    so that one call site reaches all of them.
+    so that one call site reaches all of them;
+  - (the three new protocols, 2026-12-08) the first drafts of `bind.c` and
+    `pipe.c` committing chunks of a buffer that was never reserved - `http.c`
+    reserves the whole 16 MB before the first `stg_commit`, and they did
+    not. Found by reading them against `http.c`, before anything ran;
+  - `WaitNamedPipeW` does not wait for a pipe that is not there yet: with no
+    instance of the name in the system it comes back at once with
+    `ERROR_FILE_NOT_FOUND`. The test's client trusted it to wait, never
+    reached a stager, and every pipe case ran into its time limit - which
+    looked exactly like a stager hanging in `ConnectNamedPipe`;
+  - `ReadFile` declared with four arguments. The fifth is the `OVERLAPPED`
+    pointer; the callee took what lay behind the fourth argument on the
+    stack for it - an address inside kernel32, left there by an earlier
+    call - and faulted writing into it, the moment the client connected;
+  - in a 32-bit `DNS_RECORD`, `pStringArray` is an array IN the record: the
+    first string's pointer is what lies at `+0x1C`. Declared `char **`, it
+    was read twice, and the string's first four bytes ("CAD") went round as
+    an address;
+  - the DNS stager's "questions in a row that came back with nothing"
+    counted the loop's turns: the hundredth piece ended it (`0xE031`, the
+    600 KB case), and a stage that ended on an empty piece freed the
+    record twice (the heap said so: `0xC0000374`);
+  - a self-test's `record past the body` cutting five bytes off the body:
+    with the mode record last (eight bytes) that left three bytes, not a
+    record's head, and the stager passed them over - rightly. One byte now;
+  - a test's client noting "the other side was asked" after its flush and
+    close, which the stager may be through and gone before: noted as soon as
+    the last byte is in.
+
+The `ReadFile` one and the `DNS_RECORD` one were read off a debugger of our
+own on the lab workstation (`_re/zigprobe/stg_dbg.py`: the Windows debug API
+driven from Python - the exception's address, the registers, the stack with
+every value named `stager+offset` and the call that put it there); a cdb
+session lost its output too often.

@@ -21,6 +21,12 @@ never has a seed number in its logic:
     STG_S_RESERVE 0,1   where the stage buffer is reserved
     STG_S_SCAN    0,1   which magic stg_config compares first
     STG_S_ORDER   0..2  the order in which a protocol resolves its exports
+    STG_S_TEXT    0..2  how a protocol file reads its own text and numbers:
+                        dns.c the order the base32 ranges are tried in;
+                        pipe.c and bind.c the four bytes of a length
+
+  Each shape goes round in its own cycle over the four seeds (ROUNDS
+  below), so that two seeds agree in one of them only by exception.
 
 What the C does (stagers/core.c):
 
@@ -50,8 +56,8 @@ MASK = 0xFFFFFFFF
 # every API our stagers call, by the module it lives in. build.py writes the
 # hash of each of them into hashes.h; a stager uses the ones it needs.
 APIS = {
-    "kernel32.dll": ["VirtualAlloc", "VirtualFree", "ExitThread", "LoadLibraryA",
-                     "Sleep", "CreateFileA", "ReadFile", "CloseHandle"],
+    "kernel32.dll": ["VirtualAlloc", "VirtualFree", "LoadLibraryA", "Sleep",
+                     "CreateNamedPipeA", "ConnectNamedPipe", "ReadFile", "CloseHandle"],
     "wininet.dll": ["InternetOpenA", "InternetConnectA", "HttpOpenRequestA",
                     "HttpSendRequestA", "InternetReadFile", "InternetSetOptionA"],
     "ws2_32.dll": ["WSAStartup", "socket", "bind", "listen", "accept", "recv", "closesocket"],
@@ -87,17 +93,46 @@ def params(seed):
     p.magic1 = _u32(seed, "magic1")
     while p.magic1 == p.magic0:
         p.magic1 = (p.magic1 * 1664525 + 1013904223) & MASK
-    # the two shapes that change the most bytes go round in order, so that
-    # the first four seeds have neither a hash step nor a field order in
-    # common (twelve orders: seeds 0..11); the rest is drawn
+    # the hash step and the field order go round in order, so that the
+    # first four seeds have neither in common (twelve orders: seeds 0..11)
     p.mix = seed % 4
     p.layout = LAYOUTS[seed % len(LAYOUTS)]
-    p.loop = _u32(seed, "shape-loop") % 2
-    p.walk = _u32(seed, "shape-walk") % 2
-    p.reserve = _u32(seed, "shape-reserve") % 2
-    p.scan = _u32(seed, "shape-scan") % 2
-    p.order = _u32(seed, "shape-order") % 3
+    p.text = _shape(seed, "text", 3)
+    p.loop = _shape(seed, "loop", 2)
+    p.walk = _shape(seed, "walk", 2)
+    p.reserve = _shape(seed, "reserve", 2)
+    p.scan = _shape(seed, "scan", 2)
+    p.order = _shape(seed, "order", 3)
     return p
+
+
+# The shapes of the four seeds, each on its own cycle. They were drawn from
+# the seed's digest at first, and the four seeds' draws came to: the export
+# order 1 for all of them, and seeds 2 and 3 the same in every drawn shape.
+# Two seeds that differ in their hash step and their field order only are
+# more alike than the build allows (build.py --max-sim): under MSVC those
+# two were 0.74 alike in x86 https (run 47770721099), and the DNS stager's
+# four went over it under zig. Each row is seeds 0, 1, 2, 3. The two-valued
+# rows split the four seeds every way there is, so that any two seeds
+# differ in at least two of them; the three-valued ones differ for every
+# pair of seeds but 0 and 3.
+ROUNDS = {
+    "loop": [0, 1, 0, 1],
+    "walk": [0, 0, 1, 1],
+    "reserve": [0, 1, 1, 0],
+    "scan": [0, 1, 0, 1],
+    "order": [0, 1, 2, 0],
+    "text": [1, 2, 0, 1],
+}
+
+
+def _shape(seed, what, kinds):
+    """one seed's shape: its place in the row (ROUNDS), and for a seed
+    beyond the rows the seed's digest"""
+    row = ROUNDS.get(what)
+    if row is not None and seed < len(row):
+        return row[seed]
+    return _u32(seed, "shape-" + what) % kinds
 
 
 def _ror(h, n):
@@ -149,6 +184,7 @@ def header(p):
            "#define STG_S_RESERVE  %d" % p.reserve,
            "#define STG_S_SCAN     %d" % p.scan,
            "#define STG_S_ORDER    %d" % p.order,
+           "#define STG_S_TEXT     %d" % p.text,
            "#define STG_BODY       %s" % " ".join(GROUPS[i] for i in p.layout),
            ""]
     for mod, funcs in APIS.items():
@@ -181,8 +217,8 @@ def main():
         return 0
     print("seed %d: init %#010x mul %#010x rot %d magic %#010x/%#010x"
           % (p.seed, p.init, p.mul, p.rot, p.magic0, p.magic1))
-    print("        mix %d, layout %s, loop %d, walk %d, reserve %d, scan %d, order %d"
-          % (p.mix, "".join("CKAB"[i] for i in p.layout), p.loop, p.walk, p.reserve, p.scan, p.order))
+    print("        mix %d, layout %s, loop %d, walk %d, reserve %d, scan %d, order %d, text %d"
+          % (p.mix, "".join("CKAB"[i] for i in p.layout), p.loop, p.walk, p.reserve, p.scan, p.order, p.text))
     for mod, funcs in APIS.items():
         print("  %-12s %08x" % (mod, hash_w(mod, p)))
         for f in funcs:
