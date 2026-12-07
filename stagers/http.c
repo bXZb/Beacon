@@ -45,8 +45,9 @@ unsigned long stg_run(struct stg * s) {
     ((unsigned long *)mod)[0] = STG_W4('w', 'i', 'n', 'i');   /* wininet */
     ((unsigned long *)mod)[1] = STG_W4('n', 'e', 't', 0);
     ((unsigned long *)verb)[0] = STG_W4('G', 'E', 'T', 0);    /* GET */
-    s->LoadLibraryA(mod);
-    win = stg_module(STG_H_WININET);
+    /* LoadLibraryA's return IS the module's base address: no walk of the
+     * loader's list for this one */
+    win = (STG_PTR)s->LoadLibraryA(mod);
     if (win == 0)
         return STG_E_MODULE;
 #if STG_S_ORDER == 0
@@ -89,34 +90,34 @@ unsigned long stg_run(struct stg * s) {
     s->base = s->VirtualAlloc(0, STG_RESERVE, STG_MEM_RESERVE, STG_PAGE_NOACCESS);
 #endif
     if (s->base == NULL)
-        stg_fail(s, STG_E_ALLOC);
+        return stg_fail(s, STG_E_ALLOC);
     if (hnet == NULL)
-        stg_fail(s, STG_E_IO + 1);
+        return stg_fail(s, STG_E_IO + 1);
     hcon = InternetConnectA(hnet, s->stg_host, s->stg_port, 0, 0, 3, 0, 0);
     if (hcon == NULL)
-        stg_fail(s, STG_E_IO + 2);
+        return stg_fail(s, STG_E_IO + 2);
     hreq = HttpOpenRequestA(hcon, verb, s->stg_uri, 0, 0, 0, s->stg_flags, 0);
     if (hreq == NULL)
-        stg_fail(s, STG_E_IO + 3);
+        return stg_fail(s, STG_E_IO + 3);
 #ifdef STG_SSL
     sec = 0x00003100UL;      /* SECURITY_FLAG_IGNORE_UNKNOWN_CA | _CERT_CN_INVALID | _CERT_DATE_INVALID */
     InternetSetOptionA(hreq, 31, &sec, 4);
 #endif
-    if (!HttpSendRequestA(hreq, s->stg_headers, s->stg_headers ? -1 : 0, 0, 0))
-        stg_fail(s, STG_E_IO + 4);
+    /* the other headers, each "Name: value\r\n"; an empty string adds none */
+    if (!HttpSendRequestA(hreq, s->stg_headers, s->stg_headers[0] ? -1 : 0, 0, 0))
+        return stg_fail(s, STG_E_IO + 4);
     for (;;) {
         if (!stg_commit(s))
-            stg_fail(s, STG_E_ALLOC);
+            return stg_fail(s, STG_E_ALLOC);
         if (!InternetReadFile(hreq, s->base + s->fill, STG_CHUNK, &got))
-            stg_fail(s, STG_E_IO + 5);
+            return stg_fail(s, STG_E_IO + 5);
         if (got == 0)
             break;
         s->fill += got;
         if (s->fill + STG_CHUNK > STG_RESERVE)
-            stg_fail(s, STG_E_STAGE);
+            return stg_fail(s, STG_E_STAGE);
     }
     if (s->fill <= s->stg_skip)
-        stg_fail(s, STG_E_SHORT);
-    stg_go(s, s->base + s->stg_skip);
-    return 0;
+        return stg_fail(s, STG_E_SHORT);
+    return stg_go(s, s->base + s->stg_skip);
 }

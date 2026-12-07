@@ -62,8 +62,8 @@ SEEDS = [0, 1, 2, 3]
 
 # the struct's field groups (stagers/stager.h defines the macros) and the
 # orders a seed may put them in: C = the configuration, K = kernel32's
-# LoadLibraryA, A = the three kernel32 functions every stager needs, B = the
-# stage buffer
+# LoadLibraryA, A = the kernel32 functions every stager needs (VirtualAlloc,
+# VirtualFree), B = the stage buffer
 GROUPS = ["STG_F_CFG", "STG_F_KERN", "STG_F_API", "STG_F_BUF"]
 LAYOUTS = [(0, 1, 2, 3), (2, 3, 0, 1), (1, 0, 3, 2), (3, 2, 1, 0), (0, 2, 1, 3), (3, 1, 2, 0),
            (1, 3, 0, 2), (2, 0, 3, 1), (0, 3, 2, 1), (2, 1, 0, 3), (1, 2, 3, 0), (3, 0, 1, 2)]
@@ -87,7 +87,6 @@ def params(seed):
     p.magic1 = _u32(seed, "magic1")
     while p.magic1 == p.magic0:
         p.magic1 = (p.magic1 * 1664525 + 1013904223) & MASK
-    p.reentry = _u32(seed, "reentry")
     # the two shapes that change the most bytes go round in order, so that
     # the first four seeds have neither a hash step nor a field order in
     # common (twelve orders: seeds 0..11); the rest is drawn
@@ -142,7 +141,6 @@ def header(p):
            "#define STG_H_ROT      %d" % p.rot,
            "#define STG_MAGIC0     0x%08XUL" % p.magic0,
            "#define STG_MAGIC1     0x%08XUL" % p.magic1,
-           "#define STG_REENTRY    0x%08XUL" % p.reentry,
            "",
            "/* the shapes of this seed (hashes.py) */",
            "#define STG_S_MIX      %d" % p.mix,
@@ -181,8 +179,8 @@ def main():
         else:
             print(text, end="")
         return 0
-    print("seed %d: init %#010x mul %#010x rot %d magic %#010x/%#010x reentry %#010x"
-          % (p.seed, p.init, p.mul, p.rot, p.magic0, p.magic1, p.reentry))
+    print("seed %d: init %#010x mul %#010x rot %d magic %#010x/%#010x"
+          % (p.seed, p.init, p.mul, p.rot, p.magic0, p.magic1))
     print("        mix %d, layout %s, loop %d, walk %d, reserve %d, scan %d, order %d"
           % (p.mix, "".join("CKAB"[i] for i in p.layout), p.loop, p.walk, p.reserve, p.scan, p.order))
     for mod, funcs in APIS.items():

@@ -20,7 +20,7 @@ of what the stage returned along in its exit code).
          testdata/, which the stager has to accept
   pipe, bind, dns come with those stagers (raw-first 4b)
 
-Each blob = code + padding to four + the configuration block
+Each blob = the prologue + code + padding to four + the configuration block
 (stagers/config.py), written into a notepad of the stager's bitness and
 started with CreateRemoteThread at byte 0. The notepads are this script's
 own: it holds their handles and ends them itself.

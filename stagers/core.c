@@ -73,33 +73,15 @@ STG_PTR stg_module(unsigned long want) {
     return 0;
 }
 
-void * stg_export(STG_PTR base, unsigned long want);
-
-/* A forwarder is "DLL.Function" spelled inside the export directory
- * (kernel32's ExitThread is one: ntdll.RtlExitUserThread on Windows 10
- * 19044, measured with the hash probe). The same lookup in that DLL: its
- * name hashed the way a base name in the loader's list is - every
- * character folded with | 0x20, and ".dll" added when the forwarder
- * spells it without an extension - and it has to be loaded already. */
-STG_NOINLINE void * stg_forward(const char * f) {
-    unsigned long hm = STG_H_INIT, hf = STG_H_INIT, c;
-    STG_PTR mod;
-    while ((c = (unsigned char)*f++) != 0 && c != '.')
-        hm = stg_mix(hm, c | 0x20);
-    hm = stg_mix(stg_mix(stg_mix(stg_mix(hm, '.'), 'd'), 'l'), 'l');
-    if (c == 0)
-        return 0;
-    while ((c = (unsigned char)*f++) != 0)
-        hf = stg_mix(hf, c);
-    mod = stg_module(hm);
-    return mod ? stg_export(mod, hf) : 0;
-}
-
-/* The export whose name hashes to `want`. IMAGE_EXPORT_DIRECTORY (winnt.h;
- * _re/zigprobe/export_walk.py reads the same fields):
+/* The export whose name hashes to `want`. IMAGE_EXPORT_DIRECTORY - the
+ * same table udrl/ReflectiveLoader.c reads:
  *   +0x14 NumberOfFunctions, +0x18 NumberOfNames, +0x1C AddressOfFunctions,
  *   +0x20 AddressOfNames, +0x24 AddressOfNameOrdinals. An RVA that falls
- *   inside the export directory is not a function but a forwarder. */
+ *   inside the export directory is not a function but a forwarder, and is
+ *   not followed: as in the loader, it counts as not found. (The one this
+ *   meets in practice is kernel32's ExitThread - ntdll.RtlExitUserThread on
+ *   Windows 10 19044 - and nothing here asks for it: a stager that did not
+ *   get its stage returns its number instead of ending its thread.) */
 void * stg_export(STG_PTR base, unsigned long want) {
     unsigned char * b = (unsigned char *)base;
     unsigned char * nth = b + *(unsigned long *)(b + 0x3C);
@@ -120,17 +102,17 @@ void * stg_export(STG_PTR base, unsigned long want) {
             continue;
         rva = funcs[ords[i]];
         if (rva >= dir && rva < lim)
-            return stg_forward((const char *)(b + rva));
+            return 0;
         return b + rva;
     }
     return 0;
 }
 
-/* ---- the configuration: the head behind us, by its magics ---- */
+/* ---- the configuration: the head behind the code, by its magics ---- */
 
-STG_INLINE int stg_config(struct stg * s, STG_PTR pc) {
-    unsigned long * q = (unsigned long *)((pc + 3) & ~(STG_PTR)3);
-    unsigned long * top = (unsigned long *)(pc + STG_SCAN);
+STG_INLINE int stg_config(struct stg * s, STG_PTR code) {
+    unsigned long * q = (unsigned long *)((code + 3) & ~(STG_PTR)3);
+    unsigned long * top = (unsigned long *)(code + STG_SCAN);
     unsigned long key, n, i, t, l;
     unsigned char * p, * e;
 #if STG_S_SCAN == 0
@@ -176,18 +158,20 @@ STG_INLINE int stg_commit(struct stg * s) {
                            STG_MEM_COMMIT, STG_PAGE_RWX) != NULL;
 }
 
-/* The stage did not happen. The buffer goes, and the thread with it - the
- * launcher may have started us with nothing to return to. (stg_run is only
- * reached with VirtualFree and ExitThread in hand.) */
-STG_NOINLINE void stg_fail(struct stg * s, unsigned long code) {
+/* The stage did not happen. The buffer goes if one was made, and the number
+ * goes back up to stg_entry, which returns it: the launcher started us as
+ * a thread, and the number is what that thread ends with. (No ExitThread:
+ * it is a forwarder in kernel32 here, and a return is what the reflective
+ * loader does when it has none either.) */
+STG_NOINLINE unsigned long stg_fail(struct stg * s, unsigned long code) {
     if (s->base != NULL)
         s->VirtualFree(s->base, 0, STG_MEM_RELEASE);
-    s->ExitThread(code);
+    return code;
 }
 
 /* ---- the hand-over: decode the stage and call its first byte ---- */
 
-STG_NOINLINE void stg_go(struct stg * s, unsigned char * stage) {
+STG_NOINLINE unsigned long stg_go(struct stg * s, unsigned char * stage) {
     unsigned long key, len, c;
     unsigned char * d = stage + 8;
 
@@ -195,11 +179,11 @@ STG_NOINLINE void stg_go(struct stg * s, unsigned char * stage) {
         /* [key][length ^ key][words]; the length is bytes of plain stage:
          * a whole number of words, and no more than what arrived */
         if (d > s->base + s->fill)
-            stg_fail(s, STG_E_STAGE);
+            return stg_fail(s, STG_E_STAGE);
         key = *(unsigned long *)stage;
         len = *(unsigned long *)(stage + 4) ^ key;
         if ((len & 3) != 0 || d + len > s->base + s->fill)
-            stg_fail(s, STG_E_STAGE);
+            return stg_fail(s, STG_E_STAGE);
 #if STG_S_LOOP == 0
         {
             unsigned long i;
@@ -231,50 +215,23 @@ STG_NOINLINE void stg_go(struct stg * s, unsigned char * stage) {
     }
     /* a beacon never comes back from here; when something does (the
      * self-test's stage sums its own bytes and returns), the low byte of
-     * what it returned rides along in the thread's exit code */
+     * what it returned rides along in the number */
     c = ((STG_STAGE)stage)(0);
-    stg_fail(s, STG_E_RETURN + (c & 0xFF));
+    return stg_fail(s, STG_E_RETURN + (c & 0xFF));
 }
 
-/* ---- the entry: byte 0 of the blob is a short prologue build.py puts in
- * front (x64: the return address off, and rsp,-16, it back on: the
- * launcher's stack alignment is not ours to choose; x86: nothing but the
- * call), it calls this, and what follows the call is the way back to the
- * launcher for the cases that end with a number instead of the stage ---- */
+/* ---- the entry: the prologue build.py puts in front of the code calls
+ * this (stager.h says what it is on each architecture). One argument: where
+ * the code begins. What comes back is what the thread ends with - which,
+ * when the stage comes, is nothing the launcher ever sees ---- */
 
 unsigned long stg_run(struct stg * s);      /* the protocol file, below */
 
-/* __cdecl: the prologue's call pushed a return address and no argument, so
- * the argument this reads is whatever the launcher had in front of it
- * (x86: the thread's own return address) - it is compared with the
- * re-entry magic and with nothing else. A __stdcall return would pop four
- * bytes of it that are not ours. */
-__declspec(noinline) unsigned long __cdecl stg_entry(void * arg) {
+__declspec(noinline) unsigned long __cdecl stg_entry(void * code) {
     struct stg s;
-    /* volatile: our address is a run-time number. Written as the plain
-     * symbol it is, the compiler folds stg_config's bound (pc + STG_SCAN)
-     * and anything else added to it into references with constant addends
-     * (lea [rip + stg_entry + 0x810]) - which the extraction cannot fix (it
-     * writes symbol - (site + 4) over the field, as the team server does),
-     * and one compiler dropped the bound altogether. */
-    volatile STG_PTR pc = 0;
-#if defined(_M_IX86)
-    /* x86: our own address without an absolute reference. A real call to
-     * ourselves puts an address inside this function on the stack, and the
-     * re-entered call reads it (the return address). The volatile store and
-     * load after the call keep the compiler from turning the recursion into
-     * a tail jump, which would hand back the OUTER return address. Nothing
-     * is passed in on either entry, so the magic only tells the two apart. */
-    if ((STG_PTR)arg != STG_REENTRY) {
-        volatile STG_PTR keep = 0;
-        unsigned long r = stg_entry((void *)STG_REENTRY);
-        keep = (STG_PTR)&keep;
-        return r + (keep & 0);
-    }
-#endif
+
     stg_zero(&s, sizeof(s));
-    STG_OWN(pc);
-    if (!stg_config(&s, pc))
+    if (!stg_config(&s, (STG_PTR)code))
         return STG_E_CONFIG;
     s.kern = stg_module(STG_H_KERNEL32);
     if (s.kern == 0)
@@ -282,24 +239,13 @@ __declspec(noinline) unsigned long __cdecl stg_entry(void * arg) {
 #if STG_S_WALK == 0
     s.VirtualAlloc = (STG_VALLOC)stg_export(s.kern, STG_H_VirtualAlloc);
     s.VirtualFree = (STG_VFREE)stg_export(s.kern, STG_H_VirtualFree);
-    s.ExitThread = (STG_EXIT)stg_export(s.kern, STG_H_ExitThread);
-    s.LoadLibraryA = (STG_LOADLIBA)stg_export(s.kern, STG_H_LoadLibraryA);
 #else
-    s.LoadLibraryA = (STG_LOADLIBA)stg_export(s.kern, STG_H_LoadLibraryA);
-    s.ExitThread = (STG_EXIT)stg_export(s.kern, STG_H_ExitThread);
     s.VirtualFree = (STG_VFREE)stg_export(s.kern, STG_H_VirtualFree);
     s.VirtualAlloc = (STG_VALLOC)stg_export(s.kern, STG_H_VirtualAlloc);
 #endif
-    /* the number says which one was not found (1 VirtualAlloc, 2 VirtualFree,
-     * 3 ExitThread, 4 LoadLibraryA) */
-    if (s.VirtualAlloc == NULL)
-        return STG_E_K32API + 1;
-    if (s.VirtualFree == NULL)
-        return STG_E_K32API + 2;
-    if (s.ExitThread == NULL)
-        return STG_E_K32API + 3;
-    if (s.LoadLibraryA == NULL)
-        return STG_E_K32API + 4;
+    s.LoadLibraryA = (STG_LOADLIBA)stg_export(s.kern, STG_H_LoadLibraryA);
+    if (s.VirtualAlloc == NULL || s.VirtualFree == NULL || s.LoadLibraryA == NULL)
+        return STG_E_K32API;
     return stg_run(&s);
 }
 

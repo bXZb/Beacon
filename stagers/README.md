@@ -11,13 +11,15 @@ A blob is a plain piece of position-independent code with a configuration
 head appended by the team server:
 
 ```
-prologue (15 bytes x64, 8 bytes x86) | code (<= 2048 bytes) | pad to 4 | configuration block
+prologue (22 bytes x64, 21 bytes x86) | code (<= the wall) | pad to 4 | configuration block
 ```
 
 The launcher calls byte 0 the way a thread is called (`CreateThread`,
-`CreateRemoteThread`, a delegate). The prologue calls `stg_entry`; when
-`stg_entry` returns a number instead of fetching a stage, the prologue
-returns to the launcher as a thread's entry would.
+`CreateRemoteThread`, a delegate). The prologue hands `stg_entry` the one
+thing it cannot work out for itself on every compiler - where the code
+begins - and calls it; what `stg_entry` returns is what the thread ends
+with, so a stager that did not get its stage ends with a number that says
+where (`0xE001` no configuration, ...).
 
 `stager.h` has the contract with the stage (one allocation, a call to its
 first byte, nothing passed in), the configuration block's layout, the
@@ -69,7 +71,8 @@ the decode as it was sent.
 
 ## What build.py refuses
 
-  - code over 2048 bytes (the wall; `--wall`)
+  - code over the wall (`--wall`; `stager.h`'s `STG_SCAN` has to reach past
+    it - build.py checks that too)
   - anything but a REL32 relocation inside the one code section; any data
     section; any undefined symbol
   - a Metasploit prologue (`fc e8 89 00 00 00 60 ..` / `fc 48 83 e4 f0 ..`)
@@ -99,23 +102,35 @@ characters of a name).
 
 A thread that ends with anything but 0 is a stager that did not get to its
 stage; the number says where (`stager.h`, `STG_E_*`): no configuration
-`0xE001`, kernel32 `0xE002`, a kernel32 function `0xE003+n`, the protocol's
+`0xE001`, kernel32 `0xE002`, a kernel32 function `0xE003`, the protocol's
 module `0xE010`, one of its functions `0xE011`, the buffer `0xE020`, an
 I/O step `0xE030+n`, less than the preamble `0xE040`, a stage header that
 does not describe what arrived `0xE041`, a stage that returned `0xE051+n`.
+The number is `stg_entry`'s return value; nothing calls `ExitThread` (it is
+a forwarder in kernel32, and the reflective loader returns too).
 
-## Found by the self-test (kept here because each is easy to repeat)
+## Found by the self-test and the first CI rounds (kept here because each is easy to repeat)
 
   - the export directory's fields read four bytes off (`+0x14` taken for
     NumberOfNames): every lookup came back empty while a hash probe over a
-    parsed table said all was well. `_re/zigprobe/export_walk.py` reads the
-    table the way the C does;
-  - the x64 prologue calling with `rsp % 16 == 8`, so the entry ran with
-    `rsp % 16 == 0` and the first aligned SSE load of the stack inside
-    `LoadLibraryA` faulted;
+    parsed table said all was well. `udrl/ReflectiveLoader.c` had the right
+    table all along. `_re/zigprobe/export_walk.py` reads the table the way
+    the C does;
+  - the x64 prologue calling with the wrong stack alignment (the first
+    aligned SSE load inside `LoadLibraryA` faulted);
   - `0x6E696E77` written for "wini", which is "wnin" in memory: "wninnet"
     was asked for;
   - the call into the stage going to `stage + 8` in raw mode too, eight
     bytes into the first instruction;
   - the test stage itself using `esi` / `rsi`, which the stager still held
-    its own state in.
+    its own state in;
+  - the configuration scan starting inside `stg_entry` with a fixed bound:
+    MSVC puts `stg_entry` at the very start of the code, so on x64 the head
+    lay beyond the bound (zig's clang had it in the middle, where the bound
+    did reach). The prologue hands over where the code begins now;
+  - the x86 re-entry trick (the entry calling itself to read a return
+    address) not surviving MSVC /O1: the way back to the launcher after a
+    "no configuration" faulted. It is gone with the scan change - the
+    prologue passes the address;
+  - `build.py` handing the compiler a relative `/I` while running it in
+    `stagers/`: "Cannot open include file: 'hashes.h'".
