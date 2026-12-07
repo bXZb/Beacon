@@ -1466,3 +1466,103 @@ Metasploit 序言；注入 notepad（`PAGE_EXECUTE_READWRITE`，线程在字节 
 的内存，这一点和官方解码器一样。jar 里逐字节同官方的载荷二进制 75 → **69**；还留着的官方
 stager / 桩只有 `netbios.bin`（`&encode("alpha")` 的 x86，要换得手写字母数字 shellcode，
 待定）。
+
+## 18. 脚本外壳：按种子生成，11 个官方模板删掉（2026-12-08，raw-first 第 5 步）
+
+beacon 一个字节没动（还是 `157e960`）；这一步全在团队服务器（TS `da150e8`，jar
+32,825,118 字节）。官方的 11 个文本模板——PowerShell ×4、`compress.ps1`、VBA、VBS、
+SCT、Python、HTA ×2——换成我方按种子写出来的文本。**技术路线一条没变**：PowerShell
+还是反射找 `VirtualAlloc`、委托调用；宏还是往 rundll32 里写；VBS / SCT 还是走 Excel；
+HTA 还是落盘再运行。变的是文字：每次导出一个种子，标识符、定义顺序、等价写法、载荷
+的拼法、注释和空行跟着种子走。
+
+**做法**（细节在 TS 仓 `docs/OFFICIAL-COMPAT-LEDGER.md` 第 5 步一节）：
+
+- 新包 `launchers/`：`Launchers`（`DEFAULT` 每次导出抽一个种子，`&launcher_seed(n)`
+  钉住，两次导出就是同一份文本）、`Pick`（把种子变成一串选择；起的名字不分大小写
+  去重）和八个生成器：`PsLauncher`（含 hint 形式、x86 的 32 位 job）、`PsCompress`
+  （五种形状的一行打包）、`VbaMacro`、`Vbs`、`Sct`、`HtaExe`、`HtaPs`、`PyLauncher`。
+- 接入点就是原来读模板的地方（`ResourceUtils`、`BaseResourceUtils`、
+  `MutantResourceUtils`、`BaseArtifactUtils.buildSCT`、`PowerShellUtils`）；Aggressor
+  的六个钩子（`RESOURCE_GENERATOR`、`HTMLAPP_EXE`、`HTMLAPP_POWERSHELL`、
+  `RESOURCE_GENERATOR_VBS`、`POWERSHELL_COMPRESS`、`POWERSHELL_COMMAND`）照旧优先、
+  名字没动。
+- “输出里不含官方模板的行”是硬要求：11 个模板归一化后 ≥ 24 字符的 98 行存成测试
+  数据，单测要求任何一种输出的任何一行都不**包含**其中任何一行。为此改了九处，都是
+  等价写法、逐个拿探针验过（例如 `-Args` 是 `Start-Job -ArgumentList` 的别名；
+  `Set-StrictMode -Version:2.0` 和 `-Version 2` 一样是严格模式）。
+- 新桥函数四个（`&build_py_staged`、`&build_vbs_staged`、`&build_hta_ps_staged`、
+  `&build_hta_exe_staged`）和测试台的四种格式，是为了让这几种启动器包我方 stager 时
+  能活测——以前它们只出现在对话框里，没有活测的路。
+
+**第一版的四处错**（前两处是活测抓到的，第三处是通读看出来的，第四处是离线的解析器
+检查抓到的；静态检查原来都是绿的）：
+
+1. **HTA 两种全部不可用。** VBScript 有两条规则：单独成行的调用只能写 `obj.M a, b`
+   或 `Call obj.M(a, b)`——`obj.M(a, b)` 在参数多于一个时是编译错误；赋值的右边必须
+   带括号。第一版 HTA-PS 有一半选了坏写法，HTA-exe 两种写法各中一条。mshta 下是弹
+   一个脚本错误框、什么都不跑、mshta 挂着。更早有一轮活测 3/3 全过，只是碰巧都抽到
+   了好的那一半。
+2. **PowerShell 启动器**：4 字节 key 配上管道式解码循环（约 13% 的导出）时用了没赋值
+   的计数器，严格模式下报错。之前 16 个实跑全过，是没抽到这个组合。
+3. **VBA 宏**：载荷变量的名字池里有 `array`。VBA 里局部变量同名就盖住了内置的
+   `Array()`，五分之一的种子写出的宏到了 Office 里编译不过。本机没有 VBA 编译器，
+   “形式检查”200/200 全绿。
+4. **脚本片的 XML 声明**。我把 `<?XML` / `<?xml` 的大小写当成了一个变化点，一半的导出
+   写大写——官方模板就是大写的。MSXML 拒绝大写（“'xml' 名称已被保留并必须为小写”）：
+   200 个样本里大写的 89 个全部不合法、小写的 111 个全部合法。scrobj.dll 在实际使用中
+   接受大写（公开的 regsvr32 PoC 多半是大写），但本机不跑 regsvr32、验不了；小写是规范
+   里唯一的写法，任何解析器都必须接受。已修：声明固定小写。
+
+**教训**：
+
+- 生成出来的脚本要拿**真引擎**把所有分支编译一遍：`_re/launchers_static.py`（HTA 的
+  函数块用 `ExecuteGlobal` 编、VBS / SCT 用 cscript、Python 用 `py_compile`、
+  PowerShell 用 `Parser::ParseFile` 再抽跑，脚本片整份过 MSXML），200 个种子 52 秒。
+- 抽样实跑的样本量要按“选择项组合”的概率算：13% 的组合，16 个样本里一次都没出现
+  很正常。
+- 没有真引擎的语言只能靠通读，重点看自己造的名字会不会撞上语言自己的东西。
+- 检查工具自己也要先在坏样本上变红：第一版编译检查包了 `On Error Resume Next`，
+  对已知编译不过的文件也报“compiled”。
+- **重建之前把离线检查（编译器、解析器）一次做完**：第 4 处是修掉第 3 处、重建、回归
+  链已经起了之后才查出来的，链停了第二次。
+
+**限制（都实测过，写在 TS 账本里）**：
+
+- **HTA-exe 在 GBK 机器上不可用——官方技巧本身的**：它把 exe 逐字节 `Chr()` 写进
+  ANSI 文本文件，本机 ANSI 代码页是 936，`Chr(0x81..0xFF)` 全被写成 `?`；官方模板
+  一模一样。1252 一类代码页的机器上应当成立，本机验不了。我方的落盘逻辑是对的：写出
+  来的字节正好等于“这份 exe 经本机代码页变换后的预期值”。
+- **Python 启动器有两处偏离官方原文**，因为官方 `template.py` 在 64 位 Python 3 上
+  本来就跑不起来：载荷写成 `b"…"`（官方的 str 被 `create_string_buffer` 拒掉），声明
+  `restype / argtypes`（不声明的话 `VirtualAlloc` 的返回值被截成 32 位，拷贝时访问
+  冲突）。
+- **Excel 三件（VBA 宏、VBS、SCT）只做到编译 / 形式检查**：本机没装 Excel，也不在
+  本机跑 regsvr32；32 位 Python 本机也没有。
+- x86 启动器在 64 位 PowerShell 里跑时，beacon `exit` 后 stderr 上有一行
+  `JobFailure`。官方模板的启动器包我方 stager 完全一样（2/2）：这是 beacon 经 32 位
+  job 退出时的表现，不是启动器的差别，没有功能影响。
+
+**活测与回归**（同一个 jar；TS 单测 179/179）：
+
+- `_re/launchers_static.py 200 40`：HTA-PS、HTA-exe、VBS、SCT、Python、VBA 形式各
+  **200/200** 编译通过；脚本片整份过 MSXML **200/200 合法**；Python **200/200 跑到
+  结尾**；PowerShell **800 个全解析、80 个跑到结尾**。
+- `_re/launchers_live.py l5g`：**29 / 29**。13 例上线、`pwd` 3.0–4.0 秒回话、beacon 退出
+  后启动器以 0 结束：ps1 x64（64 位）、x86（32 位）、x86（64 位里的 32 位 job）、
+  stageless x64；PowerShell Command x64 / x86 经 cmd.exe（4,087 / 3,981 字符）；
+  Scripted Web Delivery x64 / x86；HTA 运行命令三例（x86 导出在 64 位和 32 位 mshta
+  里，x64 导出在 64 位 mshta 里）；Python x64。Python 的 x86 导出在 64 位 Python 里
+  直接退出（对）。九种形态各导两次，两次都不同。VBS 在 cscript 下编译通过；HTA-exe
+  的落盘检查写出的 324,096 字节正好是代码页变换后的预期值。
+- `_re/gen_payloads_test.py gp7`：**42/42 解回**（原来的 37 个加新格式的五个），活测 8
+  例上线 / 4 例按基线不上线 / 1 例跳过（sct，没有 Excel）；PowerShell Command staged
+  x64 4,009、x86 3,808 字符。
+- 回归（同一个 jar，07:08–07:51）：`verify_14 25`——c25 **49/0**、r25 **47/0**、g25
+  **80/0**（pivots、x86、winhttp、dns、extc2、https）、f25 **13 PASS / 0 FAIL**；
+  `rf1_live s4t` **7/7**；`rf1_x86 s4u` **8/8**；`bindpipe_live bp6` **17/17**（含
+  `psexec_psh` 的命令行：四个种子 3,679–3,982 字符，打包一行的文本每个都不同）。跑完
+  场干净。`jar_provenance` 重数：123 = 69 / 17 / 37，不变（它只数二进制）。
+
+**待用户定**：HTA-exe 要不要换成二进制安全的落盘写法（ADODB.Stream 一类）；
+`netbios.bin`、`reverse*.bin`、我方自己的 staged EXE / DLL 小壳（见 17 和 17.2）。
