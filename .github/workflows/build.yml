@@ -329,7 +329,7 @@ jobs:
   # BEACON_RDLL_GENERATE hook gets, so the job checks it against that
   # extraction's contract instead of only compiling it.
   udrl:
-    name: udrl ${{ matrix.arch }} object (reflective loader)
+    name: udrl ${{ matrix.arch }} (reflective loader, stagers)
     runs-on: windows-2022
     strategy:
       fail-fast: false
@@ -392,6 +392,43 @@ jobs:
           $o = Get-Item "udrl\_build\ReflectiveLoader.${{ matrix.arch }}.o"
           "udrl ${{ matrix.arch }} object = $($o.Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
+      # 2026-12-07, raw-first step 4: our own stagers (stagers/README.md).
+      # The official 4.9.1 ones were Metasploit shellcode with the host, the
+      # URI and the headers patched in as plain text. One source per protocol
+      # (stagers/core.c + stagers/http.c), compiled per architecture and per
+      # seed; build.py takes the code out of the object the way the team
+      # server takes the loader out of the one above (the same contract), and
+      # is red on anything that would make a blob unusable or recognisable
+      # by its constants alone. The blobs go into the udrl artifact next to
+      # the loader: the team server ships them as resources (stagers/*.bin).
+      # The wall and the likeness bound here are the measuring round's: the
+      # first MSVC build says how large these really are (zig's clang, the
+      # only compiler on the workstation, is not what ships), and they are
+      # then set to that with a margin.
+      - name: Build stagers (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          python stagers/build.py --arch ${{ matrix.arch }} --out udrl\_build\stagers --toolchain msvc --wall 2560 --max-sim 0.85
+          if ($LASTEXITCODE -ne 0) { throw "stagers build failed" }
+          "| stager | bytes |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "|---|---|" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          Get-Content udrl\_build\stagers\manifest.txt | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
+            $n = $_.Split("`t")[0]
+            "| $n | $((Get-Item (Join-Path 'udrl\_build\stagers' $n)).Length) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+
+      # Every blob is run for real: into a notepad of its bitness, against a
+      # mock on 127.0.0.1 (HTTP and HTTPS), with a stage of ours that returns
+      # the sum of its own bytes in the thread's exit code. A stager that is
+      # built and not run is a stager whose configuration scan, API lookup or
+      # fetch nobody has seen work on this compiler - four of the first
+      # build's faults were of that kind (stagers/README.md).
+      - name: Self-test stagers (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          python stagers/selftest.py --arch ${{ matrix.arch }} --dir udrl\_build\stagers
+          if ($LASTEXITCODE -ne 0) { throw "stagers self-test failed" }
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -400,6 +437,8 @@ jobs:
           path: |
             udrl\_build\ReflectiveLoader.${{ matrix.arch }}.o
             udrl\_build\host_template_x64.exe
+            udrl\_build\stagers\*.bin
+            udrl\_build\stagers\manifest.txt
 
   covertvpn-v2:
     name: Covert VPN v2 (NDIS 6, direct I/O)
