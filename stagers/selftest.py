@@ -62,6 +62,7 @@ exit 0 = every case came out as expected, 1 = one did not.
 """
 import argparse
 import base64
+import collections
 import ctypes
 import http.server
 import itertools
@@ -104,6 +105,12 @@ SSL_FLAGS = 0x00800000 | 0x00001000 | 0x00002000                                
 # how long the party that stages waits for the stager's pipe or port (it is
 # a thread of ours, and it must always come back)
 SIDE_WAIT = 12
+# what the staging side's threads did, the last of it: printed when a case is judged "not asked"
+SIDE = collections.deque(maxlen=64)
+
+
+def side(name, what):
+    SIDE.append((str(name)[-16:], what))
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 k32.VirtualAllocEx.restype = ctypes.c_void_p
@@ -209,23 +216,35 @@ def rnd(n, seed):
     return bytes(random.Random(seed).getrandbits(8) for _ in range(n))
 
 
-def pipe_client(name, data, declared, done):
+def pipe_client(name, data, declared, done, stop=None):
     """what a beacon told to stage over the pipe does (commands.cpp,
     command_stage_payload_smb): the pipe opened both ways, the length as
     four bytes, the bytes 8192 at a time, a flush, closed. `declared` goes
     in the head in place of len(data), for a head that does not describe
-    what comes. `done` gets the name once the last byte is in."""
+    what comes. `done` gets the name once the last byte is in. `stop` is
+    set when the case is over: the thread is off then, whatever it waited for."""
     # WaitNamedPipeW does not wait for a pipe that is not there yet: with no
     # instance of the name in the system it comes back at once with
     # ERROR_FILE_NOT_FOUND (a first version trusted it to wait, never
     # reached the stager, and every pipe case ran into its time limit)
     end = time.time() + SIDE_WAIT
     while not k32.WaitNamedPipeW(name, 500):
+        # a stager with no head never makes a pipe, and its case's thread kept
+        # waiting for the name - which the next seed's stager made: that thread
+        # took the pipe before the case's own, and wrote last case's stage into
+        # it (pipe.x86.s2's raw case on the runner, run 47898872841: the stage's
+        # number on the thread, and "not asked")
+        if stop is not None and stop.is_set():
+            side(name, "its case is over, off")
+            return
         if time.time() > end:
+            side(name, "no pipe to wait for, gave up")
             return
         time.sleep(0.05)
+    side(name, "a pipe is there")
     h = k32.CreateFileW(name, 0xC0000000, 0, None, 3, 0, 0)     # GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING
     if h in (None, INVALID_HANDLE):
+        side(name, "open failed, error %d" % ctypes.get_last_error())
         return
     got = wintypes.DWORD()
     k32.WriteFile(h, struct.pack("<I", len(data) if declared is None else declared), 4, ctypes.byref(got), None)
@@ -235,30 +254,39 @@ def pipe_client(name, data, declared, done):
     # noted as soon as the last byte is in: the stager may be through with
     # the stage and gone before the flush and the close (one seed's raw case
     # was judged "not asked" that way, 2026-12-08)
+    side(name, "written, %d bytes" % len(data))
     done.append(name)
+    side(name, "noted")
     if data:
         k32.FlushFileBuffers(h)
+    side(name, "flushed")
     k32.CloseHandle(h)
 
 
-def bind_client(port, data, declared, done):
+def bind_client(port, data, declared, done, stop=None):
     """what a beacon told to stage over TCP does (TaskBeacon.StageTCP,
     Shellcode.BindProtocolPackage; commands.cpp, command_stage_payload on
     the beacon's side): connect, the length twice as four bytes each, the
-    bytes, then off"""
+    bytes, then off. `stop` as in pipe_client"""
     end = time.time() + SIDE_WAIT
     while time.time() < end:
+        if stop is not None and stop.is_set():
+            side(port, "its case is over, off")
+            return
         try:
             c = socket.create_connection(("127.0.0.1", port), timeout=3)
             break
         except OSError:
             time.sleep(0.05)
     else:
+        side(port, "nothing listening, gave up")
         return
     try:
         n = len(data) if declared is None else declared
         c.sendall(struct.pack("<II", n, n) + data)
+        side(port, "sent, %d bytes" % len(data))
         done.append(port)              # as soon as it is sent (pipe_client says why)
+        side(port, "noted")
         c.shutdown(socket.SHUT_RDWR)
     finally:
         c.close()
@@ -417,7 +445,7 @@ def main():
                     return path == URI and h.get("user-agent") == UA and h.get("x-stager") == "selftest"
             elif proto == "pipe":
                 def conf(_name=None, **over):
-                    state["name"] = _name or "\\\\.\\pipe\\stg-selftest-%d-%d" % (os.getpid(), next(n))
+                    state["name"] = _name or "\\\\.\\pipe\\stg-selftest-%d-%d-%d" % (os.getpid(), seed, next(n))
                     over.setdefault("extra", state["name"])
                     return block(**over)
 
@@ -425,7 +453,7 @@ def main():
                     state["payload"], state["declared"] = payload, declared
 
                 def before():
-                    t = threading.Thread(target=pipe_client, args=(state["name"], state["payload"], state["declared"], state["done"]), daemon=True)
+                    t = threading.Thread(target=pipe_client, args=(state["name"], state["payload"], state["declared"], state["done"], state["stop"]), daemon=True)
                     t.start()
                     sides.append(t)
 
@@ -443,7 +471,7 @@ def main():
                     state["payload"], state["declared"] = payload, declared
 
                 def before():
-                    t = threading.Thread(target=bind_client, args=(state["port"], state["payload"], state["declared"], state["done"]), daemon=True)
+                    t = threading.Thread(target=bind_client, args=(state["port"], state["payload"], state["declared"], state["done"], state["stop"]), daemon=True)
                     t.start()
                     sides.append(t)
 
@@ -490,10 +518,25 @@ def main():
 
             def case(label, blob, want, check=None):
                 state["done"] = []
+                state["stop"] = threading.Event()
                 before()
                 got = run(a.arch, blob, protect=state.get("protect", PAGE_EXECUTE_READ))
-                ok = got == want and (check is None or check())
+                # the stager's thread is over: the side of this case has nothing left to wait for
+                state["stop"].set()
+                ok = got == want
+                # the other side notes what it was asked in Python, behind its last call: the note
+                # may be a moment behind the stager's thread ending. It gets that moment; a side
+                # that was never asked stays that way
+                if ok and check is not None and not check():
+                    end = time.time() + 3
+                    while not check() and time.time() < end:
+                        time.sleep(0.01)
+                    ok = check()
                 note = "" if ok else ("   (wanted %#x)" % want if check is None or got != want else "   (the other side was not asked the way the head said)")
+                if not ok and note.endswith("the head said)"):
+                    # what the staging side's threads did, the last of it, and what the side of this case noted
+                    note += "\n      " + " | ".join("%s: %s" % s for s in list(SIDE)[-6:])
+                    note += "\n      done=%s name=%r threads alive=%s" % (state["done"], state.get("name"), [t.is_alive() for t in sides[-2:]])
                 if got is not None and got >= 0xC0000000:
                     note += "   crash"
                 results.append(ok)
