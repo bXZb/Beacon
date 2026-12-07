@@ -42,6 +42,11 @@ the low byte of what the stage returned along in its exit code).
          system's resolver has to hand questions for that domain to this
          machine (on the lab workstation an NRPT rule does,
          .doh1.boom.local), and nothing here sets that up.
+  xor    not a stager: the decoder &encode("xor") puts in front of a payload.
+         The blob, and at a fixed byte of it the words, decoded where they
+         lie (the one blob here that needs memory it can write) and called:
+         plain, large (600 KB), nothing behind it (zeros: no length), a
+         length that is not a whole number of words, one past the limit
 
 Each blob = the file as built (the prologue, the code, zeros to a multiple
 of four) + the configuration block (stagers/config.py), written into a
@@ -444,6 +449,21 @@ def main():
 
                 def seen(count=1):
                     return bool(state["done"]) and state["done"][-1] == state["port"]
+            elif proto == "xor":
+                # the decoder of &encode("xor"): no head and nothing to fetch. The words go
+                # behind the blob as it is (build.py padded it to the byte they begin at),
+                # and they are decoded where they lie
+                def conf():
+                    return b""
+
+                def serve(wire):
+                    state["wire"] = wire
+
+                def before():
+                    pass
+
+                def seen(count=1):
+                    return True
             else:
                 if dns is None:
                     dns = Dns()
@@ -471,7 +491,7 @@ def main():
             def case(label, blob, want, check=None):
                 state["done"] = []
                 before()
-                got = run(a.arch, blob)
+                got = run(a.arch, blob, protect=state.get("protect", PAGE_EXECUTE_READ))
                 ok = got == want and (check is None or check())
                 note = "" if ok else ("   (wanted %#x)" % want if check is None or got != want else "   (the other side was not asked the way the head said)")
                 if got is not None and got >= 0xC0000000:
@@ -482,6 +502,20 @@ def main():
             print("%s.%s.s%d (%d bytes of code)" % (proto, a.arch, seed, len(code)), flush=True)
             want = E_RETURN + (stage_sum(a.arch, small) & 0xFF)
             pieces = 1            # questions one stage takes, for seen()
+
+            if proto == "xor":
+                state["protect"] = 0x40        # PAGE_EXECUTE_READWRITE: the words are decoded where they lie
+                serve(config.xor_encode(small, 0x10203040))
+                case("plain", code + conf() + state["wire"], want, seen)
+                big = make_stage(a.arch, 600_000)
+                serve(config.xor_encode(big, 0xCAFEBABE))
+                case("large (600 KB)", code + conf() + state["wire"], E_RETURN + (stage_sum(a.arch, big) & 0xFF), seen)
+                case("nothing behind it (zeros: no length)", code, 0xE041, None)
+                serve(struct.pack("<II", 0x11223344, 0x11223344 ^ 5) + rnd(8, seed * 7 + 3))
+                case("badstage (not a number of words)", code + conf() + state["wire"], 0xE041, None)
+                serve(struct.pack("<II", 0x11223344, 0x11223344 ^ 0x10000004) + rnd(8, seed * 7 + 4))
+                case("badstage (past the limit)", code + conf() + state["wire"], 0xE041, None)
+                continue
 
             # ---- what every stager does ----
             if proto == "dns":

@@ -11,6 +11,11 @@ offsets as plain text - and the three decoder stubs that went in front of
 the stage for bind and the pipe (`xor.bin`, `xor64.bin`) and the NetBIOS
 encoding the DNS one wanted (`netbios.bin`).
 
+Not a stager, but built here the same way: `xor.c`, the decoder that
+`&encode("xor", arch, data)` puts in front of a payload on the team server
+(`xor.x86.s0.bin`, `xor.x64.s0.bin`). It took the place of `xor.bin` (1,120
+variants of one Metasploit decoder, 47 KB) and `xor64.bin`.
+
 | listener | stager | file | arch | what fetches the stage |
 |---|---|---|---|---|
 | beacon_http / beacon_https | `http.*.s?.bin`, `https.*.s?.bin` | `http.c` | x64, x86 | WinINet, one GET |
@@ -53,6 +58,7 @@ record tags, the exit codes and the per-seed macros.
 | `bind.c` | the bind TCP stager (`STG_PROTO_BIND`): listens, takes one connection, reads `[length][length][bytes]` |
 | `pipe.c` | the SMB pipe stager (`STG_PROTO_PIPE`): the server of the pipe, reads `[length][bytes]` |
 | `dns.c` | the DNS stager (`STG_PROTO_DNS`, x86): TXT questions, base32 |
+| `xor.c` | the decoder of `&encode("xor")` (`xor.*.s0.bin`, x64 and x86): no part of `core.c` and compiled on its own - the blob, and at a fixed byte of it the stage's wire format, decoded where it lies and called |
 | `hashes.py` | per-seed constants and shapes; writes `hashes.h`; `hashes.py <seed>` prints them |
 | `config.py` | the configuration block and the stage's wire encoding, and the vectors Java is checked against |
 | `coff.py` | reads the COFF object and takes the code out the way the team server does (`pe/OBJExecutableSimple`) |
@@ -122,6 +128,13 @@ RWX launcher and died in a staged EXE.
          hand questions for that domain to this machine (on the lab
          workstation an NRPT rule does), and nothing here sets that up; on
          the CI runner the cases are skipped.
+  xor    not a stager: the decoder of `&encode("xor")`. The blob as build.py
+         made it (padded with zeros to the byte its words begin at: 0x100
+         behind the code's first byte), the words behind it; they are decoded
+         where they lie - the one blob here run from `PAGE_EXECUTE_READWRITE`
+         - and called: plain, large (600 KB), nothing behind it (zeros: no
+         length), a length that is not a whole number of words, one past the
+         limit
 
 ## What goes over the wire, and who is which end
 
@@ -203,6 +216,9 @@ writes it.
   - an API or module name spelled anywhere in the blob
   - two builds of one seed that differ (the build has to be reproducible)
   - two seeds more alike than `--max-sim` (4-byte shingles, Dice)
+  - a decoder (`STANDALONE`, xor.c) whose code reaches the byte its words
+    begin at (`STG_X_WIRE`: its wall, and every decoder blob is padded with
+    zeros to exactly that long behind the code)
 
 ## Variants
 
@@ -243,6 +259,11 @@ I/O step `0xE030+n`, less than the preamble `0xE040`, a stage header that
 does not describe what arrived `0xE041`, a stage that returned `0xE051+n`.
 The number is `stg_entry`'s return value; nothing calls `ExitThread` (it is
 a forwarder in kernel32, and the reflective loader returns too).
+
+The decoder (`xor.c`) ends with `0xE041` for a head that does not hold
+together - no length, not a whole number of words, more than 256 MB - which
+is also what a blob with nothing behind it reads (zeros), and with
+`0xE051+n` when what it decoded comes back.
 
 ## Found by the self-test and the first CI rounds (kept here because each is easy to repeat)
 

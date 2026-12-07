@@ -407,7 +407,9 @@ jobs:
       # 4-byte shingles) is 0.75; the four seeds' shapes go round in their
       # own cycles (hashes.py ROUNDS) so that no two of them come near it:
       # drawn from digests, two x86 https seeds measured 0.74 (run
-      # 47770721099). 2026-12-08: bind tcp (x64, x86), bind pipe and dns (x86).
+      # 47770721099). 2026-12-08: bind tcp (x64, x86), bind pipe and dns (x86),
+      # and the decoder of &encode("xor") (stagers/xor.c) - built on its own,
+      # one per architecture: not a stager, it fetches nothing (raw-first 4c).
       - name: Build stagers (${{ matrix.arch }})
         shell: pwsh
         run: |

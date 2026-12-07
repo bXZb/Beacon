@@ -25,7 +25,9 @@
  *     same COFF self-containment rules: only REL32 references inside the
  *     one code section, no static data, no string literals, no CRT), puts a
  *     short entry prologue in front (and, behind the call, the return that
- *     a thread's caller expects) and emits a raw blob;
+ *     a thread's caller expects) and emits a raw blob (xor.c, the decoder
+ *     &encode("xor") asks for, is built the same way on its own, without
+ *     core.c);
  *   - the same discipline as the loader: APIs by hash, modules by the hash
  *     of their base name, nothing resolved by name;
  *   - no configuration inside the code. The team server appends a block
