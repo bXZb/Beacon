@@ -1304,3 +1304,122 @@ large（600 KB）/ raw（外部监听器）/ noconfig / short / badstage，加�
   `&powershell` 不变。
 - DNS、SMB 管道、bind 的 stager 和三个桩（`xor.bin`、`xor64.bin`、
   `netbios.bin`）还是官方的——4b / 4c。
+
+### 17.1 bind TCP、bind pipe、DNS（2026-12-08，raw-first 4b）
+
+beacon `33df368` → `112670e`（CI run 47888031146，11 job 全绿）：`stagers/bind.c`、
+`pipe.c`、`dns.c`，同一份 `core.c`。官方的四个（`bind.bin` 332 字节、
+`bind64.bin` 510、`smbstager.bin` 346、`dnsstager.bin` 515）同样是 Metasploit
+shellcode 加明文补丁。
+
+**三个协议的做法**（细节在 `stagers/README.md`）：
+
+- **bind TCP（x86、x64）**：stager 是服务端——`WSAStartup / socket /
+  bind(127.0.0.1:port) / listen / accept`，读 8 字节头（长度写了两遍，信第一个，
+  官方 stager 也是）、读满、跳过 profile 的 `.bind_tcp_garbage`、解码、调用。
+  去连它的是一个被告知去送的 beacon（`TaskBeacon.StageTCP`）。七个 ws2_32 函数
+  全按哈希取，模块名在栈上拼。
+- **bind pipe（x86）**：stager **也是服务端**——反汇编官方 `smbstager.bin` 定的
+  （起初按“管道客户端”设计，是错的）：`CreateNamedPipeA(名字, 3, 0, 255, …)`、
+  `ConnectNamedPipe`、`ReadFile` 读 4 字节长度、读满。去开管道的是父 beacon
+  （`TaskBeacon.StagePipe`）。官方没有 x64 的管道 stager，没有补。
+- **DNS（x86）**：`DnsQuery_A(<counter>.<后缀>, TXT, 0x248)`，走系统解析器；
+  counter 三位 a–z、**第一个字符是低位**（`CommonUtils.toTripleOffset` 倒过来），
+  一片 255 字符、短于 255 就是最后一片；流式 base32（跨片带位、跳过 `=`、小写
+  折叠）；失败 `Sleep(1000)` 再问，连续 100 次 `0xE031`；空片且已收到数据即止。
+  **编码从 NetBIOS（4 倍）换成 base32（1.6 倍）**：600 KB 的 stage 是 3,765 问
+  （自测的 large 用例）。两种标志（带不带 BYPASS_CACHE）都返回 `DNS_RECORD` 链表；
+  无应答 9501、NXDOMAIN 9003 且记录为 NULL。
+- stage 的线上格式五个协议统一：`[key][length ^ key][链式异或]`，不再有解码桩
+  在前面（`xor.bin` / `xor64.bin` 对 bind / pipe 也不需要了）。
+- 配置块多两种记录：管道全名 / DNS 后缀（字符串，7 号）、DNS 要跳过的字符数
+  （`dns_stager_prepend`）。
+
+**变体：形状改成轮转**。4a 的形状（调用顺序、等价写法）按种子的摘要去抽，
+四个种子几乎全撞——`order` 都是 1，2 号和 3 号所有形状相同，MSVC 下 x86 dns
+的 0/2 号相似度 0.78（上限 0.75）。现在是 `hashes.py` 的 `ROUNDS`：loop / walk /
+reserve / scan / order / text / drop 各一张轮转表；多了两个形状——`STG_S_TEXT`
+（DNS 的 base32 三个区间先试哪个；pipe / bind 的长度是 4 字节一次读、逐字节、
+还是两半）、`STG_S_DROP`（DNS 的前缀在循环里逐字符丢，还是整片先丢再解码）。
+**`core.c` 是共用的，http / https 的 16 个 blob 也跟着变了。**
+
+**墙 2048 → 2304**（`build.py` 的 `WALL`）。bind.x64 是 2063–2131：多出的 150
+字节就是 winsock 那七个导出和 listen / accept 那几步（看 MSVC 的汇编清单估：
+`stg_run` 716 字节对 http 的 562，`stg_config` 308、`stg_entry` 191、
+`stg_export` 145、`stg_go` 142、`stg_text` 107、`stg_recv_all` 104）。要收回
+2048 得动共用核心——32 个 blob 全变——而 2048 后面没有硬消费者：配置块的扫描窗
+（`STG_SCAN`，2560）才是硬的，墙 + 块（最长约 60）离它还有 250 字节。不做。
+
+**尺寸**（MSVC，run 47888031146；官方的在最后一列）：
+
+| | s0 | s1 | s2 | s3 | 官方 |
+|---|---|---|---|---|---|
+| bind x64 | 2063 | 2091 | 2131 | 2063 | 510 |
+| bind x86 | 1701 | 1689 | 1737 | 1693 | 332 |
+| pipe x86 | 1481 | 1477 | 1517 | 1469 | 346 |
+| dns x86 | 1897 | 1869 | 1977 | 1949 | 515 |
+| http x64 | 1851 | 1851 | 1879 | 1855 | 874 |
+| https x64 | 1887 | 1899 | 1915 | 1891 | 909 |
+| http x86 | 1509 | 1481 | 1501 | 1501 | 780 |
+| https x86 | 1537 | 1525 | 1545 | 1529 | 817 |
+
+种子之间最高 0.72。http / https 的数字和 4a 那张表不同，就是上面的轮转。
+
+**写的时候踩的四个**（都是自测抓的）：
+
+1. **`ReadFile` 的 typedef 少了第 5 个参数**（`lpOverlapped`）：栈上的残留值被
+   当成 OVERLAPPED 指针，一有连接进来就 `0xC0000005`。抓法是一个自己写的
+   调试器（Windows 调试 API，`_re/zigprobe/stg_dbg.py`：异常地址、寄存器、栈上
+   的 stager 偏移和对应的 call、模块导出符号）——栈上实参一眼就多出来一个。
+2. **`DNS_RECORD` 的 `pStringArray` 是记录内联数组**：x86 上 `+0x1C` 处就是第一个
+   字符串的指针，写成 `char **` 多解一层（崩在把 TXT 正文当指针）。
+3. **DNS 的失败计数把成功的片也数进去**（600 KB 的 stage 报 `0xE031`）；空片路径
+   `DnsFree` 之后没把指针置零，循环结束又释放一次（`0xC0000374`）。
+4. **`WaitNamedPipeW` 对不存在的管道立刻返回** `ERROR_FILE_NOT_FOUND`，不会等：
+   测试客户端得写成重试循环（9 个用例全超时；stager 没错）。
+
+**自测**（runner 上 x86 136/136、x64 104/104；本机拿 MSVC 产物同样 136 / 104，
+加 DNS 48/48——DNS 用例要系统解析器把某个域名的查询送到 127.0.0.1，靠工作站
+上已有的一条 NRPT 规则，runner 上没有，跳过）：
+
+- pipe：plain、preamble（跳过）、large、raw、noconfig、short（长度 0）、
+  badstage、truncated（头说得多、对方走了）、oversized——我方一个线程按
+  beacon 的写法去开管道：长度 4 字节，数据 8192 一块。
+- bind：同上九个，加 garbage（37 字节在 stage 前面，按 garbage 记录跳过）、
+  all garbage（后面什么都没有）、一个没人能监听的主机——我方一个线程按
+  beacon 的写法去连：长度两遍，然后数据。
+- dns：plain、preamble（`dns_stager_prepend` 23 个字符，跳过）、large（3,765 问）、
+  raw、noconfig、badstage、最后一片正好满 255 个字符（后面跟一片空的）、小写、
+  补 `=`、前缀落在第一片里、被拒一次（第一问没有应答，stager 等一下再问同一个）、
+  一个不是 base32 的字符——我方一个 DNS 应答器在 127.0.0.1:53 上按团队服务器的
+  写法回答，并核对被问到的 counter。
+
+**活测**（TS 侧，jar 32,807,139 字节；详见 TS 仓 `docs/OFFICIAL-COMPAT-LEDGER.md`
+的 4b 节）：`_re/bindpipe_live.py bp5` **17/17**——bind TCP x86 / x64 × 4 个种子、
+bind pipe x86 × 4 个种子，stager 注入 notepad（`PAGE_EXECUTE_READ`），父 beacon
+（我方 x64 stageless）用 `&beacon_stage_tcp` / `&beacon_stage_pipe` 送 stage，
+12 例全部上线、`pwd` 3–4 秒回话；`psexec_psh` 的服务命令行 4 个种子各量一次
+（3,741–3,785 字符，见下）。`.bind_tcp_garbage` 是随机的（三次起栈 959、548、257、
+739 字节），所以每次走的都是真实的“跳过 garbage”路径。
+
+**TS 侧的代价**：`psexec_psh` 的服务命令行变了形态。管道 stager 1,469–1,517 字节，
+压缩式的一行命令（`-EncodedCommand`）是 9,000 字符以上，超过 cmd.exe 的 8,191
+（官方 stager 时是 7,500）。现在服务的命令行是 `powershell -nop -w hidden -c
+"…"`——打包后的脚本直接放在命令行上（`TaskBeacon.PsExecPSHCommand`，同 4a 给
+载荷生成器加的那个回退），实测 3,741–3,785 字符。远程那条路（ADMIN$、服务控制
+管理器）本机没法活测，只量了命令行。WMI、`&powershell` 仍是压缩式。
+
+**还是官方的**：三个桩（`xor.bin`、`xor64.bin`、`netbios.bin`——现在只剩
+`&encode` 这一个 Aggressor 桥函数在用）和 foreign 监听器的 `reverse.bin` /
+`reverse64.bin`；4c。
+
+**活测抓到的第五个，不在 stager 里**：bind TCP 的 x64 四例先是 `0xC0000005`，
+x86 和管道全绿。调试器里看到 loader 把**分配基址**当成了映像头（映像其实在
++0x22c，garbage 后面）。那个 stage 是客户端钩子流程烘的，而测试台的 UDRL 钩子
+一直在把一份 **2026-11-22 的旧加载器对象**贴到现行 sleeve 上（路径写死在一个
+旧产物目录里）：旧加载器按 4K 步长往下找 MZ / PE 头，own-exe 壳把映像放在页
+起点所以从来没事，stager 把映像放在 garbage 后面就找不到。同一个 stager、同样
+的 garbage，换成团队服务器自己烘的 stage（现行加载器，逐字节找“以自己为导出
+的那个头”）就正常。测试台已改成读 jar 所用那份加载器，`_re/jar_check.py` 核对
+这个路径。**教训：自测绿、活测红、只有一种位数红，先问活测多走了哪条路，再用
+调试器看崩在哪一版代码里。**
