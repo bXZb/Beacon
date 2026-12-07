@@ -75,6 +75,27 @@ the decode as it was sent.
          listener's), noconfig, short, badstage
   https  plain, preamble, large, against the self-signed certificate
 
+## Vectors
+
+`config.py vectors <dir>` writes `testdata/config_vectors.txt` and
+`testdata/stage_vectors.txt`: the configuration block and the stage's wire
+encoding made here, each line with what went in and the bytes that came
+out. The team server's `StagerConfigTest` and `XorEncoderTest` (and the
+`deploy_stagers.py` that copies the files there) read them as they are -
+`key=value` words, no JSON, because the team server has no parser for it:
+
+```
+# config: four seeds against four keys (0, 12345678, 89abcdef, ffffffff),
+#         each with http, http-prepend, https-raw, bind, pipe and long (96 lines)
+seed=<n> name=<case> key=<hex> magic=<magic0>,<magic1> fields=<tag#int;tag$hex-of-ascii-string;...> block=<hex of the block>
+# stage: 0, 1, 63, 771 and 1000 bytes against five keys, 0, 1 and ffffffff among them (25 lines)
+data=<hex of the stage> key=<hex> wire=<hex of what XorEncoder.encode sends>
+```
+
+One format, three implementations (this file, the C, the Java), one file of
+answers. `config.py` checks each vector against its own parser before it
+writes it.
+
 ## What build.py refuses
 
   - code over the wall (`--wall`; `stager.h`'s `STG_SCAN` has to reach past
@@ -95,12 +116,12 @@ the decode as it was sent.
 ## Variants
 
 A seed picks the hash's initial value, multiplier and rotation (one of four
-families), the configuration's two magics, the re-entry value, every API
-hash, the order of the `struct stg` field groups, and a few equivalent
-shapes of the same code (`STG_S_*`: the hash step, the decode loop, the
-walk direction over the exports, the order of the lookups, whether the
-buffer is reserved before or after `InternetOpenA`). No shape changes what
-the stager does; the self-test runs every seed.
+families), the configuration's two magics, every API hash, the order of the
+`struct stg` field groups, and a few equivalent shapes of the same code
+(`STG_S_*`: the hash step, the decode loop, the walk direction over the
+exports, the order of the lookups, whether the buffer is reserved before or
+after `InternetOpenA`). No shape changes what the stager does; the self-test
+runs every seed.
 
 ## Rules of the code
 

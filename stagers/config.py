@@ -36,7 +36,6 @@ is that reading, and the vectors prove the Java's bytes against it.
 config.py vectors <dir>   - write config_vectors.txt and stage_vectors.txt
 config.py selftest <seed> <http-port> - one block, for a look at the bytes
 """
-import json
 import struct
 import sys
 
@@ -145,8 +144,13 @@ def vectors(directory):
                         continue
                     want = record(TAGS[k], v)[4:]
                     assert back[TAGS[k]] == want, (seed, name, k)
-                lines_c.append("seed=%d name=%s key=%08x fields=%s block=%s"
-                               % (seed, name, key, json.dumps(f, sort_keys=True), b.hex()))
+                # the fields as the Java reads them without a parser of its
+                # own: an integer record "tag#value", a string record
+                # "tag$<hex of the ASCII>", in the order they were set
+                spelled = ";".join("%d#%d" % (TAGS[k], v) if isinstance(v, int) else "%d$%s" % (TAGS[k], v.encode("ascii").hex())
+                                   for k, v in f.items() if v is not None)
+                lines_c.append("seed=%d name=%s key=%08x magic=%08x,%08x fields=%s block=%s"
+                               % (seed, name, key, p.magic0, p.magic1, spelled, b.hex()))
     datas = [b"\xc3", b"MZ" + b"\x90" * 61, bytes(range(256)) * 3 + b"\x01\x02\x03",
              bytes((i * 7 + 3) & 0xFF for i in range(1000)), b""]
     for d in datas:
@@ -157,10 +161,12 @@ def vectors(directory):
     import os
     os.makedirs(directory, exist_ok=True)
     with open(os.path.join(directory, "config_vectors.txt"), "w", newline="\n") as fh:
-        fh.write("# seed=<n> name=<case> key=<hex> fields=<json> block=<hex>   (stagers/config.py vectors)\n")
+        fh.write("# seed=<n> name=<case> key=<hex> magic=<magic0>,<magic1> fields=<tag#int;tag$hex-of-ascii-string;...> block=<hex of the block>\n"
+                 "# (stagers/config.py vectors; checked by StagerConfigTest in the team server)\n")
         fh.write("\n".join(lines_c) + "\n")
     with open(os.path.join(directory, "stage_vectors.txt"), "w", newline="\n") as fh:
-        fh.write("# data=<hex of the stage> key=<hex> wire=<hex of what XorEncoder.encode sends>   (stagers/config.py vectors)\n")
+        fh.write("# data=<hex of the stage> key=<hex> wire=<hex of what XorEncoder.encode sends>\n"
+                 "# (stagers/config.py vectors; checked by XorEncoderTest in the team server)\n")
         fh.write("\n".join(lines_s) + "\n")
     print("wrote %d config vectors and %d stage vectors to %s" % (len(lines_c), len(lines_s), directory))
 

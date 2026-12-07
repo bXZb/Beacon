@@ -1,4 +1,5 @@
-# data=<hex of the stage> key=<hex> wire=<hex of what XorEncoder.encode sends>   (stagers/config.py vectors)
+# data=<hex of the stage> key=<hex> wire=<hex of what XorEncoder.encode sends>
+# (stagers/config.py vectors; checked by XorEncoderTest in the team server)
 data=c3 key=00000000 wire=0000000004000000c3000000
 data=c3 key=00000001 wire=0000000104000001c3000001
 data=c3 key=ffffffff wire=fffffffffbffffff3cffffff
