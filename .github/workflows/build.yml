@@ -419,18 +419,10 @@ jobs:
             "| $n | $((Get-Item (Join-Path 'udrl\_build\stagers' $n)).Length) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           }
 
-      # Every blob is run for real: into a notepad of its bitness, against a
-      # mock on 127.0.0.1 (HTTP and HTTPS), with a stage of ours that returns
-      # the sum of its own bytes in the thread's exit code. A stager that is
-      # built and not run is a stager whose configuration scan, API lookup or
-      # fetch nobody has seen work on this compiler - four of the first
-      # build's faults were of that kind (stagers/README.md).
-      - name: Self-test stagers (${{ matrix.arch }})
-        shell: pwsh
-        run: |
-          python stagers/selftest.py --arch ${{ matrix.arch }} --dir udrl\_build\stagers
-          if ($LASTEXITCODE -ne 0) { throw "stagers self-test failed" }
-
+      # Uploaded before the self-test, not after it: when the test is red the
+      # blobs and the assembly listings (cl /Fa) are what the fault is read
+      # in. An artifact of a run whose job failed carries blobs nobody has
+      # seen work - the deploy scripts look at the run's conclusion.
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -442,6 +434,18 @@ jobs:
             udrl\_build\stagers\*.bin
             udrl\_build\stagers\manifest.txt
             udrl\_build\stagers\_work\*\core.asm
+
+      # Every blob is run for real: into a notepad of its bitness, against a
+      # mock on 127.0.0.1 (HTTP and HTTPS), with a stage of ours that returns
+      # the sum of its own bytes in the thread's exit code. A stager that is
+      # built and not run is a stager whose configuration scan, API lookup or
+      # fetch nobody has seen work on this compiler - the faults of the
+      # first rounds were all of that kind (stagers/README.md).
+      - name: Self-test stagers (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          python stagers/selftest.py --arch ${{ matrix.arch }} --dir udrl\_build\stagers
+          if ($LASTEXITCODE -ne 0) { throw "stagers self-test failed" }
 
   covertvpn-v2:
     name: Covert VPN v2 (NDIS 6, direct I/O)

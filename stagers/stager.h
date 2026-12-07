@@ -121,10 +121,10 @@ typedef unsigned long STG_PTR;
 
 /* how far behind the first byte of the code the configuration head may
  * sit: more than build.py's wall (the code) and the padding to four, and
- * still inside the blob's first page (4096 - 22), so that the scan never
- * reads past an allocation the launcher made for the blob alone - also
- * when there is no head and it runs to the bound. build.py checks that
- * this is above its wall. */
+ * still inside the blob's first page (4096 - 31, the x64 prologue), so that
+ * the scan never reads past an allocation the launcher made for the blob
+ * alone - also when there is no head and it runs to the bound. build.py
+ * checks both. */
 #define STG_SCAN             0x0D00
 /* the stage buffer */
 #define STG_RESERVE          0x01000000UL

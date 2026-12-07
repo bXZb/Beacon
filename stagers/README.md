@@ -11,7 +11,7 @@ A blob is a plain piece of position-independent code with a configuration
 head appended by the team server:
 
 ```
-prologue (22 bytes x64, 21 bytes x86) | code (<= the wall) | pad to 4 | configuration block
+prologue (31 bytes x64, 21 bytes x86) | code (<= the wall) | pad to 4 | configuration block
 ```
 
 The launcher calls byte 0 the way a thread is called (`CreateThread`,
@@ -132,5 +132,10 @@ a forwarder in kernel32, and the reflective loader returns too).
     address) not surviving MSVC /O1: the way back to the launcher after a
     "no configuration" faulted. It is gone with the scan change - the
     prologue passes the address;
+  - the x64 prologue keeping the launcher's return address as a second push,
+    which is inside the 32 bytes the Win64 callee may write over: MSVC
+    stores its register arguments there, the copy was gone when the entry
+    returned, and every x64 stager died at once (run 47737404524). The
+    address sits above those 32 bytes now;
   - `build.py` handing the compiler a relative `/I` while running it in
     `stagers/`: "Cannot open include file: 'hashes.h'".
