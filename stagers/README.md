@@ -79,8 +79,10 @@ RWX launcher and died in a staged EXE.
 
   http   plain, preamble (23 bytes in front of the stage, skipped), large
          (600 KB: more than one commit), raw (the stage as it is - a foreign
-         listener's), noconfig, short, badstage, string of 600, number of
-         3 bytes, record past the body (the last three: no configuration)
+         listener's), noconfig, short, badstage; and the head's bounds:
+         string of 511 (a buffer's whole 512 bytes, read whole), string of
+         600, string of 512, number of 3 bytes, record past the body (the
+         last four: no configuration)
   https  plain, preamble, large, against the self-signed certificate
 
 ## The configuration head
@@ -89,6 +91,8 @@ The head is read where it lies and nothing in the blob is ever written to.
 A string record comes out into a buffer of its own in `struct stg` (512
 bytes a NUL included, `STG_L_STR`; the team server refuses a longer one with
 the reason, `StagerConfig.set`), a number's record is one load and one XOR.
+The bound is the same in the three of them - a record of 512 bytes is
+taken, 513 is not - and the self-test says so on both sides of it.
 A head that does not hold together - a record longer than the body, a
 number that is not two or four bytes - is no configuration (`0xE001`): the
 stager does not run on half of one.
@@ -204,6 +208,11 @@ a forwarder in kernel32, and the reflective loader returns too).
     the clear, the first record was tag 0, length 0x5A15; the loop passed
     it over and every blob ran with an empty host (`0xE032`) - from writable
     memory as well, which is what said it was not the read-only page;
+  - the string bound one byte short in the C (`len >= cap`, so 512 bytes
+    were refused) while the Python and the Java took them: the team server's
+    `StagerConfigTest` caught it with the record of 511 characters. A full
+    buffer is taken now, the NUL going on the last byte's place, and the
+    self-test has the bound on both sides ("string of 511", "string of 512");
   - a plain XOR copy loop, which clang vectorises into shuffle masks in
     `.rdata`, and a chain five ways over the record tag, which became a jump
     table in `.rdata` (x86, three seeds of four): static data, not REL32 -

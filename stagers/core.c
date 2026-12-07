@@ -142,15 +142,25 @@ void * stg_export(STG_PTR base, unsigned long want) {
  *
  * stg_text: `len` bytes from `src` XORed with `key` - the head's key turned
  * to where the record lies (stg_config), so that byte i of the value is
- * under key >> ((i & 3) << 3) - into dst, a NUL behind them. */
+ * under key >> ((i & 3) << 3) - into dst, a NUL behind them. len is the
+ * record's length, its NUL included; a full buffer (len == cap) is taken,
+ * and the NUL goes on the last byte's place there. */
 STG_NOINLINE int stg_text(char * dst, unsigned long cap, const unsigned char * src,
                           unsigned long len, unsigned long key) {
     volatile char * out = dst;
     unsigned long i;
-    if (len >= cap)
+    if (len > cap)
         return 0;
     for (i = 0; i < len; i++)
         out[i] = (char)(src[i] ^ (unsigned char)(key >> ((i & 3) << 3)));
+    /* A record's NUL is its last byte. This one is behind what came out, for
+     * a record that has none - and on the last byte's place when the buffer
+     * is full: such a record is cut short by one byte, not left unterminated
+     * and not written a byte past its buffer. (The bound was `len >= cap`
+     * first: 512 bytes - 511 characters - were refused here and taken by
+     * the Python and the Java.) */
+    if (len == cap)
+        len--;
     dst[len] = 0;
     return 1;
 }

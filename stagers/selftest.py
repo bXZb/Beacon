@@ -14,10 +14,10 @@ of what the stage returned along in its exit code).
          skip 23), large (600 KB: more chunks than one commit), raw (the
          stage as it is, mode raw), noconfig (the blob alone), short (less
          came than the skip asks for), badstage (a length the bytes do not
-         carry), string of 600 (past the stager's buffers), number of 3
-         bytes, record past the body (the last three: no configuration) -
-         and the request the mock saw: the URI, the user agent, the other
-         header
+         carry), string of 511 (the buffers' whole 512 bytes, read whole),
+         string of 600, string of 512, number of 3 bytes, record past the
+         body (the last four: no configuration) - and the request the mock
+         saw: the URI, the user agent, the other header
   https  plain, preamble, large, against the self-signed certificate in
          testdata/, which the stager has to accept
   pipe, bind, dns come with those stagers (raw-first 4b)
@@ -225,12 +225,13 @@ def main():
             flags = BASE_FLAGS | (SSL_FLAGS if secure else 0)
             n = 0
 
-            def conf(skip, mode, key=None):
+            def conf(skip, mode, key=None, **over):
                 nonlocal n
                 n += 1
-                return config.block(p.magic0, p.magic1, {"port": srv.server_address[1], "skip": skip, "flags": flags,
-                                                         "mode": mode, "host": "127.0.0.1", "uri": URI, "ua": UA,
-                                                         "headers": HDR}, key=0x5A170000 + seed * 64 + n)
+                fields = {"port": srv.server_address[1], "skip": skip, "flags": flags, "mode": mode, "host": "127.0.0.1",
+                          "uri": URI, "ua": UA, "headers": HDR}
+                fields.update(over)
+                return config.block(p.magic0, p.magic1, fields, key=0x5A170000 + seed * 64 + n)
 
             def request_ok():
                 if not Mock.seen:
@@ -269,6 +270,13 @@ def main():
 
                 head = config.record(config.TAGS["port"], 1)
                 case("string of 600", code + raw_block(head + bytes((config.TAGS["host"], 0)) + struct.pack("<H", 600) + b"x" * 599 + b"\0"), 0xE001, None)
+                # the bound itself: the longest string there is room for is the buffer's whole 512 bytes (511
+                # characters and the NUL), and it is read whole; one byte more is none
+                full = "u" * 511
+                Mock.body = config.xor_encode(small, 0x10203040)
+                case("string of 511", code + conf(0, config.MODE_DECODE, ua=full), want,
+                     lambda: bool(Mock.seen) and Mock.seen[-1][1].get("user-agent") == full)
+                case("string of 512", code + raw_block(head + bytes((config.TAGS["host"], 0)) + struct.pack("<H", 513) + b"x" * 512 + b"\0"), 0xE001, None)
                 case("number of 3 bytes", code + raw_block(head + bytes((config.TAGS["flags"], 0)) + struct.pack("<H", 3) + b"\x01\x02\x03"), 0xE001, None)
                 good = conf(0, config.MODE_DECODE)
                 case("record past the body", code + good[:8] + struct.pack("<H", len(good) - 16 - 5) + good[10:], 0xE001, None)
