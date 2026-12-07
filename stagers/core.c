@@ -110,8 +110,14 @@ void * stg_export(STG_PTR base, unsigned long want) {
 
 /* ---- the configuration: the head behind the code, by its magics ---- */
 
+/* The head is build.py's to place: right behind the code, on the first
+ * four-byte boundary behind it counted from the code's first byte (the
+ * team server only appends it). So the scan starts here, at that byte, and
+ * not at the next address the machine would call aligned: where the blob
+ * lies in memory is the launcher's doing - page-aligned for VirtualAlloc,
+ * anything inside an EXE's image - and the head moves with it. */
 STG_INLINE int stg_config(struct stg * s, STG_PTR code) {
-    unsigned long * q = (unsigned long *)((code + 3) & ~(STG_PTR)3);
+    unsigned long * q = (unsigned long *)code;
     unsigned long * top = (unsigned long *)(code + STG_SCAN);
     unsigned long key, n, i, t, l;
     unsigned char * p, * e;

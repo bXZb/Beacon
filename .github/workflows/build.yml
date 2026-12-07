@@ -401,16 +401,16 @@ jobs:
       # is red on anything that would make a blob unusable or recognisable
       # by its constants alone. The blobs go into the udrl artifact next to
       # the loader: the team server ships them as resources (stagers/*.bin).
-      # The wall here is still the measuring round's: the first MSVC build
-      # (run 47735400532) came out a quarter larger than zig's clang - x64
-      # 2424-2569 bytes, x86 1899-2003 - and the entry was made over since
-      # (no ExitThread, no forwarder following, no re-entry trick), so this
-      # round says how large the stagers are now. The likeness bound is the
-      # real one again: that build measured 0.56-0.65 between seeds.
+      # The wall is 2048 (build.py's default). MSVC's sizes of run
+      # 47739928652, the first with the helpers plain static: x64 http
+      # 1723-1759 and https 1764-1804 bytes, x86 http 1320-1345 and https
+      # 1364-1389 - a quarter under the round before, which carried the
+      # bodies of six inline functions nobody called. The likeness bound
+      # (Dice over 4-byte shingles) is 0.75; the seeds measure 0.56-0.65.
       - name: Build stagers (${{ matrix.arch }})
         shell: pwsh
         run: |
-          python stagers/build.py --arch ${{ matrix.arch }} --out udrl\_build\stagers --toolchain msvc --wall 3072
+          python stagers/build.py --arch ${{ matrix.arch }} --out udrl\_build\stagers --toolchain msvc
           if ($LASTEXITCODE -ne 0) { throw "stagers build failed" }
           "| stager | bytes |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           "|---|---|" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append

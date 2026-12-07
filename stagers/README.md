@@ -11,7 +11,7 @@ A blob is a plain piece of position-independent code with a configuration
 head appended by the team server:
 
 ```
-prologue (31 bytes x64, 21 bytes x86) | code (<= the wall) | pad to 4 | configuration block
+prologue (31 bytes x64, 21 bytes x86) | code (<= the wall) | zeros to a multiple of four | configuration block
 ```
 
 The launcher calls byte 0 the way a thread is called (`CreateThread`,
@@ -20,6 +20,11 @@ thing it cannot work out for itself on every compiler - where the code
 begins - and calls it; what `stg_entry` returns is what the thread ends
 with, so a stager that did not get its stage ends with a number that says
 where (`0xE001` no configuration, ...).
+
+The team server appends the block to the file as it is: build.py has the
+code end on a four-byte boundary counted from the code's first byte, and
+the entry scans from that byte in steps of four - wherever in memory the
+blob is put.
 
 `stager.h` has the contract with the stage (one allocation, a call to its
 first byte, nothing passed in), the configuration block's layout, the
@@ -48,7 +53,8 @@ python stagers/build.py --arch x86 --out udrl\_build\stagers --toolchain msvc
 
 `--toolchain zig` (with `--zig <path to zig.exe>`) builds with zig's clang
 for a look before a push; what ships is the MSVC build. `manifest.txt` is
-tab-separated: `file, proto, arch, seed, magic0, magic1, code, sha256`.
+tab-separated: `file, proto, arch, seed, magic0, magic1, blob (the file's
+length), sha256`.
 
 ## Self-test
 

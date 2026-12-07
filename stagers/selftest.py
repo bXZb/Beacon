@@ -20,10 +20,11 @@ of what the stage returned along in its exit code).
          testdata/, which the stager has to accept
   pipe, bind, dns come with those stagers (raw-first 4b)
 
-Each blob = the prologue + code + padding to four + the configuration block
-(stagers/config.py), written into a notepad of the stager's bitness and
-started with CreateRemoteThread at byte 0. The notepads are this script's
-own: it holds their handles and ends them itself.
+Each blob = the file as built (the prologue, the code, zeros to a multiple
+of four) + the configuration block (stagers/config.py), written into a
+notepad of the stager's bitness and started with CreateRemoteThread at
+byte 0. The notepads are this script's own: it holds their handles and
+ends them itself.
 
 usage: selftest.py --arch x64|x86 --dir DIR [--seeds 0 ..] [--protos http https]
                    [--quick] [--disasm]
@@ -201,7 +202,6 @@ def main():
             if f is None:
                 continue
             code = (d / f).read_bytes()
-            code += b"\0" * (-len(code) % 4)
             p = hashes.params(seed)
             secure = proto == "https"
             srv = server(secure)

@@ -188,7 +188,14 @@ def make_blob(obj, arch):
     # configuration, kernel32 not found): the launcher called the first byte
     # the way a thread is called, and this returns exactly as that call
     # expects (prologue() above has the two, instruction by instruction).
-    return prologue(arch, entry) + bytes(code), problems, r, entry
+    # Behind the code, zeros to the first four-byte boundary counted from
+    # the code's first byte: the configuration head goes there, and the
+    # entry's scan (stg_config) starts at the code's first byte and steps
+    # by four - so the team server only appends the block, and nothing has
+    # to know here how long the prologue is.
+    front = prologue(arch, entry)
+    blob = front + bytes(code) + b"\0" * (-len(code) % 4)
+    return blob, problems, r, entry
 
 
 def shingles(b, n=4):
@@ -288,8 +295,9 @@ def main():
                 notes.append(n)
             made[seed] = blob
             blobs[name] = dict(blob=blob, proto=proto, seed=seed, code=code, entry=entry, sha=hashlib.sha256(blob).hexdigest())
-            report.append("%-16s %4d bytes (code %d + prologue %d, entry at %d of the code; %d relocations)%s"
-                          % (name, len(blob), code, len(blob) - code, entry, info["relocs"],
+            front = len(prologue(a.arch, 0))
+            report.append("%-16s %4d bytes (code %d + prologue %d + zeros %d, entry at %d of the code; %d relocations)%s"
+                          % (name, len(blob), code, front, len(blob) - code - front, entry, info["relocs"],
                              ("   note: " + "; ".join(notes)) if notes else ""))
         # how much two seeds of one stager have in common
         seeds = sorted(made)
@@ -307,13 +315,15 @@ def main():
         print("\n".join(report))
         print("\nFAIL - %d problem(s); nothing written to %s" % (bad, here))
         return 1
-    lines = ["# file\tproto\tarch\tseed\tmagic0\tmagic1\tcode\tsha256\t(stagers/build.py, %s)" % a.toolchain]
+    # file, proto, arch, seed, the variant's two magics, the file's length, its sha256
+    lines = ["# file\tproto\tarch\tseed\tmagic0\tmagic1\tblob\tsha256\t(stagers/build.py, %s)" % a.toolchain]
     for name in sorted(blobs):
         b = blobs[name]
         p = hashes.params(b["seed"])
+        assert (len(b["blob"]) - len(prologue(a.arch, 0))) % 4 == 0, name
         (here / (name + ".bin")).write_bytes(b["blob"])
         lines.append("%s.bin\t%s\t%s\t%d\t%08x\t%08x\t%d\t%s"
-                     % (name, b["proto"], a.arch, b["seed"], p.magic0, p.magic1, b["code"], b["sha"]))
+                     % (name, b["proto"], a.arch, b["seed"], p.magic0, p.magic1, len(b["blob"]), b["sha"]))
     (here / "manifest.txt").write_text("\n".join(lines) + "\n", newline="\n", encoding="utf-8")
     print("\n".join(report))
     print("\nOK - %d stagers written to %s (%s):" % (len(blobs), here, a.toolchain))
