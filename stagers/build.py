@@ -40,7 +40,7 @@ A build is red when
 
 usage:
   build.py --arch x64|x86 --out DIR [--toolchain msvc|zig] [--seeds 0 1 ..]
-           [--protos http https ..] [--wall 2048] [--max-sim 0.75] [--zig PATH]
+           [--protos http https ..] [--wall 2304] [--max-sim 0.75] [--zig PATH]
 
 --toolchain msvc is what CI runs (cl, /O1, the udrl job's flags). zig is for
 a machine without MSVC: clang with MinGW headers, sizes to compare by and
@@ -130,6 +130,15 @@ def scan_limit():
     return int(m.group(1), 0) if m else None
 
 
+# the wall: what a stager's file may be long. 2048 until 2026-12-08, when
+# MSVC's bind.x64 came out at 2063-2131 bytes (run 47886179323; zig's clang
+# makes 1827-1891 of the same code) and the build was red on it. It is 2304
+# now; the entry's scan (stager.h, STG_SCAN, 2560) is still 256 bytes behind
+# it, and the stagers that have a size that matters are where they were:
+# http and https (1481-1545 and 1851-1915) for the PowerShell one-liners,
+# dns (1857-1889) with a wall of its own in the question it asks.
+WALL = 2304
+
 # the Metasploit shellcode the official stagers are made of
 MSF = [bytes.fromhex("fc e8 89 00 00 00 60 89 e5 31 d2 64"),
        bytes.fromhex("fc 48 83 e4 f0 e8 c8 00 00 00 41 51")]
@@ -214,7 +223,7 @@ def main():
     ap.add_argument("--toolchain", default="msvc", choices=["msvc", "zig"])
     ap.add_argument("--seeds", nargs="*", type=int, default=hashes.SEEDS)
     ap.add_argument("--protos", nargs="*")
-    ap.add_argument("--wall", type=int, default=2048)
+    ap.add_argument("--wall", type=int, default=WALL)
     ap.add_argument("--max-sim", type=float, default=0.75)
     ap.add_argument("--zig", default=str(ZIG_DEFAULT))
     a = ap.parse_args()

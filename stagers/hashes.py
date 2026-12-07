@@ -24,6 +24,9 @@ never has a seed number in its logic:
     STG_S_TEXT    0..2  how a protocol file reads its own text and numbers:
                         dns.c the order the base32 ranges are tried in;
                         pipe.c and bind.c the four bytes of a length
+    STG_S_DROP     0,1  dns.c: the profile's preamble dropped a character at
+                        a time inside the piece loop, or taken off the piece
+                        ahead of it
 
   Each shape goes round in its own cycle over the four seeds (ROUNDS
   below), so that two seeds agree in one of them only by exception.
@@ -98,6 +101,7 @@ def params(seed):
     p.mix = seed % 4
     p.layout = LAYOUTS[seed % len(LAYOUTS)]
     p.text = _shape(seed, "text", 3)
+    p.drop = _shape(seed, "drop", 2)
     p.loop = _shape(seed, "loop", 2)
     p.walk = _shape(seed, "walk", 2)
     p.reserve = _shape(seed, "reserve", 2)
@@ -123,6 +127,11 @@ ROUNDS = {
     "scan": [0, 1, 0, 1],
     "order": [0, 1, 2, 0],
     "text": [1, 2, 0, 1],
+    # dns.c only: where the profile's preamble comes off. With the rows above
+    # the DNS stager's seeds 0 and 2 were still 0.78 alike under MSVC (run
+    # 47886179323) - 0.56 under zig: what MSVC makes of its two loops is the
+    # same for the two of them
+    "drop": [0, 0, 1, 1],
 }
 
 
@@ -185,6 +194,7 @@ def header(p):
            "#define STG_S_SCAN     %d" % p.scan,
            "#define STG_S_ORDER    %d" % p.order,
            "#define STG_S_TEXT     %d" % p.text,
+           "#define STG_S_DROP     %d" % p.drop,
            "#define STG_BODY       %s" % " ".join(GROUPS[i] for i in p.layout),
            ""]
     for mod, funcs in APIS.items():
@@ -217,8 +227,8 @@ def main():
         return 0
     print("seed %d: init %#010x mul %#010x rot %d magic %#010x/%#010x"
           % (p.seed, p.init, p.mul, p.rot, p.magic0, p.magic1))
-    print("        mix %d, layout %s, loop %d, walk %d, reserve %d, scan %d, order %d, text %d"
-          % (p.mix, "".join("CKAB"[i] for i in p.layout), p.loop, p.walk, p.reserve, p.scan, p.order, p.text))
+    print("        mix %d, layout %s, loop %d, walk %d, reserve %d, scan %d, order %d, text %d, drop %d"
+          % (p.mix, "".join("CKAB"[i] for i in p.layout), p.loop, p.walk, p.reserve, p.scan, p.order, p.text, p.drop))
     for mod, funcs in APIS.items():
         print("  %-12s %08x" % (mod, hash_w(mod, p)))
         for f in funcs:

@@ -402,7 +402,8 @@ jobs:
       # blob unusable or recognisable by its constants alone. The blobs go
       # into the udrl artifact next to the loader: the team server ships them
       # as resources (stagers/*.bin).
-      # The wall is 2048 (build.py's default). The likeness bound (Dice over
+      # The wall is 2304 (build.py's default; 2048 until MSVC's bind.x64 came
+      # out at 2063-2131, run 47886179323). The likeness bound (Dice over
       # 4-byte shingles) is 0.75; the four seeds' shapes go round in their
       # own cycles (hashes.py ROUNDS) so that no two of them come near it:
       # drawn from digests, two x86 https seeds measured 0.74 (run

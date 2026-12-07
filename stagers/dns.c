@@ -221,6 +221,7 @@ unsigned long stg_run(struct stg * s) {
             code = STG_E_ALLOC;
             break;
         }
+#if STG_S_DROP == 0
         last = bad = 0;
         for (i = 0; i < STG_DNS_PIECE; i++) {
             c = (unsigned char)text[i];
@@ -232,6 +233,24 @@ unsigned long stg_run(struct stg * s) {
                 drop--;
                 continue;
             }
+#else
+        /* the profile's preamble comes off the piece first. What is left of
+         * the piece ends a piece's worth behind its first character, which
+         * is where the test for the last one looks; a piece that was all
+         * preamble (or a last one that is) leaves nothing to decode */
+        n = 0;
+        while (drop != 0 && text[n] != 0) {
+            drop--;
+            n++;
+        }
+        last = bad = 0;
+        for (i = n; i < STG_DNS_PIECE; i++) {
+            c = (unsigned char)text[i];
+            if (c == 0) {               /* shorter than a piece: the last one */
+                last = 1;
+                break;
+            }
+#endif
             n = stg_b32_value((unsigned char *)&c);
             if (n == 2)
                 continue;
@@ -276,9 +295,14 @@ unsigned long stg_run(struct stg * s) {
     if (rec != 0)
         DnsFree(rec, STG_DNS_FREE);
     if (over) {
-        code = stg_go(s, s->base);
-        /* when stg_go comes back it has given the buffer up itself */
-        s->base = NULL;
+        if (s->fill == 0) {
+            /* nothing came out of it: a stage that was all preamble */
+            code = STG_E_SHORT;
+        } else {
+            code = stg_go(s, s->base);
+            /* when stg_go comes back it has given the buffer up itself */
+            s->base = NULL;
+        }
     }
     return stg_fail(s, code);
 }
