@@ -14,17 +14,21 @@ of what the stage returned along in its exit code).
          skip 23), large (600 KB: more chunks than one commit), raw (the
          stage as it is, mode raw), noconfig (the blob alone), short (less
          came than the skip asks for), badstage (a length the bytes do not
-         carry) - and the request the mock saw: the URI, the user agent,
-         the other header
+         carry), string of 600 (past the stager's buffers), number of 3
+         bytes, record past the body (the last three: no configuration) -
+         and the request the mock saw: the URI, the user agent, the other
+         header
   https  plain, preamble, large, against the self-signed certificate in
          testdata/, which the stager has to accept
   pipe, bind, dns come with those stagers (raw-first 4b)
 
 Each blob = the file as built (the prologue, the code, zeros to a multiple
 of four) + the configuration block (stagers/config.py), written into a
-notepad of the stager's bitness and started with CreateRemoteThread at
-byte 0. The notepads are this script's own: it holds their handles and
-ends them itself.
+notepad of the stager's bitness, made PAGE_EXECUTE_READ, and started with
+CreateRemoteThread at byte 0: read-only executable memory is the strictest
+a launcher gives a stager (the Windows Executable stubs do), so it is what
+every blob is proven on. The notepads are this script's own: it holds their
+handles and ends them itself.
 
 usage: selftest.py --arch x64|x86 --dir DIR [--seeds 0 ..] [--protos http https]
                    [--quick] [--disasm]
@@ -72,6 +76,8 @@ k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 k32.VirtualAllocEx.restype = ctypes.c_void_p
 k32.VirtualAllocEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
 k32.WriteProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+k32.VirtualProtectEx.restype = wintypes.BOOL
+k32.VirtualProtectEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
 k32.CreateRemoteThread.restype = wintypes.HANDLE
 k32.CreateRemoteThread.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p,
                                    wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
@@ -97,9 +103,17 @@ def stage_sum(arch, stage):
     return sum(struct.unpack_from(fmt, stage, i)[0] for i in range(0, len(stage), step)) & 0xFFFFFFFF
 
 
-def run(arch, blob, timeout=40):
+PAGE_EXECUTE_READ = 0x20
+
+
+def run(arch, blob, timeout=40, protect=PAGE_EXECUTE_READ):
     """blob into a notepad of the stager's bitness, CreateRemoteThread at
-    byte 0; what the thread ended with (None: it did not end in time)"""
+    byte 0; what the thread ended with (None: it did not end in time).
+    The memory is made `protect` before the thread starts, and that is
+    PAGE_EXECUTE_READ by default: the strictest a launcher goes to. The
+    Windows Executable stubs run the payload that way, and a stager that
+    wrote into its own blob (the configuration was decoded in place until
+    2026-12-07) worked from every RWX launcher and died there."""
     p = subprocess.Popen([HOST[arch]])
     try:
         time.sleep(0.4)
@@ -107,6 +121,9 @@ def run(arch, blob, timeout=40):
         mem = k32.VirtualAllocEx(h, None, len(blob), 0x3000, 0x40)
         if not mem or not k32.WriteProcessMemory(h, mem, blob, len(blob), None):
             raise OSError("VirtualAllocEx/WriteProcessMemory failed: %d" % ctypes.get_last_error())
+        old = wintypes.DWORD()
+        if protect != 0x40 and not k32.VirtualProtectEx(h, mem, len(blob), protect, ctypes.byref(old)):
+            raise OSError("VirtualProtectEx failed: %d" % ctypes.get_last_error())
         tid = wintypes.DWORD()
         ht = k32.CreateRemoteThread(h, None, 0, mem, None, 0, ctypes.byref(tid))
         if not ht:
@@ -241,6 +258,20 @@ def main():
                 case("short", code + conf(64, config.MODE_DECODE), 0xE040, None)
                 Mock.body = struct.pack("<II", 0x11223344, 0x11223344 ^ 0x1000) + rnd(8, seed * 7 + 3)
                 case("badstage", code + conf(0, config.MODE_DECODE), 0xE041, None)
+                # what a head may not be: a string past the stager's buffers
+                # (STG_L_STR, 512 a NUL included), a number of a length there
+                # is none of, a record that says more than the body holds. None
+                # of them is a configuration (0xE001) - the team server refuses
+                # the first before it is ever sent (config.record's LIMITS)
+                def raw_block(body, key=0x5A170009):
+                    return struct.pack("<IIHHI", p.magic0, p.magic1, len(body), config.VERSION, key) \
+                        + bytes(b ^ ((key >> ((i & 3) << 3)) & 0xFF) for i, b in enumerate(body))
+
+                head = config.record(config.TAGS["port"], 1)
+                case("string of 600", code + raw_block(head + bytes((config.TAGS["host"], 0)) + struct.pack("<H", 600) + b"x" * 599 + b"\0"), 0xE001, None)
+                case("number of 3 bytes", code + raw_block(head + bytes((config.TAGS["flags"], 0)) + struct.pack("<H", 3) + b"\x01\x02\x03"), 0xE001, None)
+                good = conf(0, config.MODE_DECODE)
+                case("record past the body", code + good[:8] + struct.pack("<H", len(good) - 16 - 5) + good[10:], 0xE001, None)
             srv.shutdown()
             srv.server_close()
 

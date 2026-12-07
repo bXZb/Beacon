@@ -70,10 +70,28 @@ bytes of ours that add up their own words and return, so the thread's exit
 code (`0xE051 + sum & 0xFF`) says every byte came through the fetch and
 the decode as it was sent.
 
+The memory the blob lies in is made `PAGE_EXECUTE_READ` before the thread
+starts: the strictest a launcher goes to. The Windows Executable stubs run
+the payload that way (they decode it into a buffer of their own, set that
+`PAGE_EXECUTE_READ`, and start the thread on it), so that is what every
+blob is proven on - a stager that wrote into its own blob passed from every
+RWX launcher and died in a staged EXE.
+
   http   plain, preamble (23 bytes in front of the stage, skipped), large
          (600 KB: more than one commit), raw (the stage as it is - a foreign
-         listener's), noconfig, short, badstage
+         listener's), noconfig, short, badstage, string of 600, number of
+         3 bytes, record past the body (the last three: no configuration)
   https  plain, preamble, large, against the self-signed certificate
+
+## The configuration head
+
+The head is read where it lies and nothing in the blob is ever written to.
+A string record comes out into a buffer of its own in `struct stg` (512
+bytes a NUL included, `STG_L_STR`; the team server refuses a longer one with
+the reason, `StagerConfig.set`), a number's record is one load and one XOR.
+A head that does not hold together - a record longer than the body, a
+number that is not two or four bytes - is no configuration (`0xE001`): the
+stager does not run on half of one.
 
 ## Vectors
 
@@ -128,7 +146,11 @@ runs every seed.
 The same as `udrl/ReflectiveLoader.c`: no string literals, no static data,
 no CRT, no `switch`, no 64-bit arithmetic on x86, no direct Win32 call, and
 nothing spelled by hand where a macro can spell it (`STG_W4` for the four
-characters of a name).
+characters of a name). And one of the stager's own: **it never writes to
+its own image** - not the code, not the configuration head behind it. It may
+run from `PAGE_EXECUTE_READ` memory (the Windows Executable stubs), and the
+self-test runs every blob from exactly that. What comes out of the head goes
+into `struct stg`, on the stack.
 
 ## Exit codes
 
@@ -170,4 +192,21 @@ a forwarder in kernel32, and the reflective loader returns too).
     returned, and every x64 stager died at once (run 47737404524). The
     address sits above those 32 bytes now;
   - `build.py` handing the compiler a relative `/I` while running it in
-    `stagers/`: "Cannot open include file: 'hashes.h'".
+    `stagers/`: "Cannot open include file: 'hashes.h'";
+  - the configuration decoded in place, in the blob: right from every
+    launcher that gives RWX, a staged EXE of ours dying (`0xC0000005`) in
+    the decode loop - the Windows Executable stubs make the payload
+    `PAGE_EXECUTE_READ` before its thread starts, and the head is part of
+    the payload. It is decoded into the struct now, and the self-test runs
+    from RX;
+  - with the in-place decode gone, the records' heads read as they lie: a
+    tag and a length are body bytes too and are XORed like the rest. Read in
+    the clear, the first record was tag 0, length 0x5A15; the loop passed
+    it over and every blob ran with an empty host (`0xE032`) - from writable
+    memory as well, which is what said it was not the read-only page;
+  - a plain XOR copy loop, which clang vectorises into shuffle masks in
+    `.rdata`, and a chain five ways over the record tag, which became a jump
+    table in `.rdata` (x86, three seeds of four): static data, not REL32 -
+    `build.py` refused every blob. The stores go one byte at a time through
+    a volatile pointer, and the five string buffers are equal and in a row
+    so that one call site reaches all of them.

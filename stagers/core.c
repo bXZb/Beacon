@@ -115,12 +115,58 @@ void * stg_export(STG_PTR base, unsigned long want) {
  * team server only appends it). So the scan starts here, at that byte, and
  * not at the next address the machine would call aligned: where the blob
  * lies in memory is the launcher's doing - page-aligned for VirtualAlloc,
- * anything inside an EXE's image - and the head moves with it. */
+ * anything inside an EXE's image - and the head moves with it.
+ *
+ * It is READ where it lies and never written to: body byte i is the plain
+ * byte XOR a byte of the key (key >> ((i & 3) << 3)) - the records' heads
+ * (tag, reserved, length) as much as their values - and what comes out goes
+ * into the struct: the numbers, and the strings into their buffers. The
+ * Windows Executable stubs make the payload PAGE_EXECUTE_READ before its
+ * thread starts, and the head is part of the payload (stager.h).
+ *
+ * Nothing of it is read in the clear. The body was decoded whole, in place,
+ * before this; without that, a record's head read as it lies is not a head:
+ * the first version of this (2026-12-07) took tag and length from it
+ * unXORed, drew a tag of 0 and a length of 0x5A15, and every blob ran with
+ * an empty host - from memory it could write to as well, which is what
+ * said it was not the read-only page.
+ *
+ * The stores go one byte at a time through a volatile pointer. A plain copy
+ * loop XOR a four-byte pattern is an idiom the compiler vectorises - zig's
+ * clang did, into 64-84 bytes of shuffle masks in .rdata and relocations to
+ * them, which is static data and not REL32 (build.py refused every blob) -
+ * and nothing here is worth a table: the head is some 150 bytes. For the
+ * same reason there is one call for the five strings, their buffers being
+ * equal and in a row, and not a chain over the tag: that chain became a
+ * jump table in .rdata (x86, three seeds of four).
+ *
+ * stg_text: `len` bytes from `src` XORed with `key` - the head's key turned
+ * to where the record lies (stg_config), so that byte i of the value is
+ * under key >> ((i & 3) << 3) - into dst, a NUL behind them. */
+STG_NOINLINE int stg_text(char * dst, unsigned long cap, const unsigned char * src,
+                          unsigned long len, unsigned long key) {
+    volatile char * out = dst;
+    unsigned long i;
+    if (len >= cap)
+        return 0;
+    for (i = 0; i < len; i++)
+        out[i] = (char)(src[i] ^ (unsigned char)(key >> ((i & 3) << 3)));
+    dst[len] = 0;
+    return 1;
+}
+
+/* A number's record is two or four bytes, little-endian, and goes no further
+ * than a load and the same turned key: value byte i lies four behind the
+ * head's byte i, so it is under the same byte of the key. (It went through
+ * stg_text into five bytes of scratch and was ORed together from those;
+ * with the key turned per record that was a call and four ORs for what one
+ * XOR does, 2026-12-07.) Nothing but two or four bytes is a number this
+ * knows, and only what the record says it has is read. */
 STG_INLINE int stg_config(struct stg * s, STG_PTR code) {
     unsigned long * q = (unsigned long *)code;
     unsigned long * top = (unsigned long *)(code + STG_SCAN);
-    unsigned long key, n, i, t, l;
-    unsigned char * p, * e;
+    const unsigned char * body, * p, * e;
+    unsigned long key, n, t, l, v, k, head;
 #if STG_S_SCAN == 0
     while (q + 2 <= top && (q[0] != STG_MAGIC0 || q[1] != STG_MAGIC1))
 #else
@@ -131,24 +177,35 @@ STG_INLINE int stg_config(struct stg * s, STG_PTR code) {
         return 0;
     n = q[2] & 0xFFFF;
     key = q[3];
-    p = (unsigned char *)(q + 4);
+    body = p = (const unsigned char *)(q + 4);
     e = p + n;
-    for (i = 0; i < n; i++)
-        p[i] = (unsigned char)(p[i] ^ (key >> ((i & 3) << 3)));
     while (p + 4 <= e) {
-        t = *p++;
-        p++;                                  /* reserved */
-        l = p[0] | (p[1] << 8);
-        p += 2;
-        if (l > (unsigned long)(e - p))
-            break;
-        if (t - STG_T_PORT < 2)
-            s->val[t - STG_T_PORT] = (unsigned short)(p[0] | (p[1] << 8));
-        else if (t - STG_T_FLAGS < 4)
-            s->num[t - STG_T_FLAGS] = *(unsigned long *)p;
-        else if (t - STG_T_HOST < 5)
-            s->str[t - STG_T_HOST] = (const char *)p;
-        p += l;
+        /* A record's head is under the same XOR as its value: tag, reserved
+         * and length are body bytes too. Four bytes in one load, under the
+         * key turned by where in the body they lie - byte i from here is
+         * under that key's byte i & 3, the head's and the value's alike */
+        unsigned long turn = ((unsigned long)(p - body) & 3) << 3;
+        k = (key >> turn) | (key << ((32 - turn) & 31));
+        head = *(unsigned long *)p ^ k;
+        t = head & 0xFF;
+        l = (head >> 16) & 0xFFFF;             /* p[1] is reserved, 0 */
+        if (l > (unsigned long)(e - p - 4))
+            return 0;                           /* a head that does not hold together is none */
+        if (t - STG_T_HOST < 5) {
+            if (!stg_text(s->text + (t - STG_T_HOST) * STG_L_STR, STG_L_STR, p + 4, l, k))
+                return 0;
+        } else if (t - STG_T_PORT < 6) {
+            v = 0;
+            if (l == 4)
+                v = *(const unsigned long *)(p + 4) ^ k;
+            else if (l == 2)
+                v = *(const unsigned short *)(p + 4) ^ (k & 0xFFFF);
+            else
+                return 0;
+            s->num[t - STG_T_PORT] = v;
+        }
+        /* a tag of a protocol this stager does not speak is passed over */
+        p += 4 + l;
     }
     return 1;
 }

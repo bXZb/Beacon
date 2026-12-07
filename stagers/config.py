@@ -26,6 +26,10 @@ The block (stagers/stager.h):
     10   var     the other headers, "Name: value\\r\\n" each
     11   var     the rest: the pipe name, the DNS query suffix
 
+A string record is at most 512 bytes, its NUL included (LIMITS below,
+stager.h's STG_L_STR). The stager decodes into buffers of that size, not
+where the head lies - its own memory may be read-only where it runs.
+
 The stage: u32 key, u32 length ^ key, then the stage as 32-bit words, each
 the running key: a word is the key XOR the plain word before it was folded
 in, and it is the next key. On the wire every u32 is big-endian (XorEncoder
@@ -42,6 +46,11 @@ import sys
 TAGS = {"port": 1, "skip": 2, "flags": 3, "mode": 4, "bindhost": 5, "garbage": 6,
         "host": 7, "uri": 8, "ua": 9, "headers": 10, "extra": 11}
 SIZES = {1: 2, 2: 2, 3: 4, 4: 4, 5: 4, 6: 4}
+# what a string may be long, its NUL included (stager.h, STG_L_STR): the C
+# copies each one into a buffer of that size as it decodes it - it cannot
+# decode in place, the stager's own memory may be read-only - so a longer one
+# is refused here, in the C (0xE001) and in the team server alike
+LIMITS = {7: 512, 8: 512, 9: 512, 10: 512, 11: 512}
 MODE_DECODE, MODE_RAW = 0, 1
 VERSION = 1
 
@@ -49,6 +58,8 @@ VERSION = 1
 def record(tag, value):
     if isinstance(value, str):
         value = value.encode("ascii") + b"\0"
+        if tag in LIMITS and len(value) > LIMITS[tag]:
+            raise ValueError("record %d is %d bytes; the stager has room for %d" % (tag, len(value), LIMITS[tag]))
     elif isinstance(value, int):
         value = value.to_bytes(SIZES[tag], "little")
     if len(value) > 0xFFFF:
