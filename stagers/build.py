@@ -172,6 +172,17 @@ def make_blob(obj, arch):
     # own offset is enough for that, but it has to sit inside the code
     if entry >= len(code):
         problems.append("stg_entry is at %#x, past the end of the code" % entry)
+    # A function in the section that nothing in the section refers to is
+    # code every stager carries and no stager runs: an outlined copy of an
+    # inline function that the compiler inlined everywhere and left in the
+    # object anyway. MSVC /O1 did it for six of them - 347 bytes, a fifth of
+    # the first x64 stager (run 47738532005's listing). An object whose
+    # function symbols carry no size (zig's) cannot be asked: nothing is
+    # said about it.
+    dead, unknown = coff.unused_functions(obj, ENTRY[arch])
+    if dead:
+        problems.append("%d bytes in functions nothing calls (%s): outlined copies left in the object"
+                        % (sum(size for _n, size in dead), ", ".join("%s %d" % x for x in dead)))
     # What stands behind stg_entry is its way back to whoever started the
     # thread, for the cases that end with a number instead of the stage (no
     # configuration, kernel32 not found): the launcher called the first byte

@@ -75,6 +75,11 @@ the decode as it was sent.
     it - build.py checks that too)
   - anything but a REL32 relocation inside the one code section; any data
     section; any undefined symbol
+  - a function in the code that nothing in it calls: the outlined copy of
+    an inline function, left in the object after every call was inlined.
+    MSVC /O1 kept six of them, 347 bytes - a fifth of the first x64
+    stager. The helpers are plain `static` now: the compiler inlines them
+    or calls them, and drops what it does not need
   - a Metasploit prologue (`fc e8 89 00 00 00 60 ..` / `fc 48 83 e4 f0 ..`)
     at the start or anywhere in a blob
   - an API or module name spelled anywhere in the blob

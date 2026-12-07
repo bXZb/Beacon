@@ -91,11 +91,13 @@ typedef unsigned long STG_PTR;
  * x64; and MSVC turned the x86 re-entry into a tail jump, and the way back
  * to the launcher after it was through a return address that was not one. */
 
-#if defined(__clang__)
-#define STG_INLINE           static __inline__ __attribute__((always_inline))
-#else
-#define STG_INLINE           static __forceinline
-#endif
+/* The helpers with one caller (the hash, the configuration reader, the
+ * commit) are plain static functions: the compiler inlines them or calls
+ * them, as it finds smaller, and one it inlined everywhere it does not keep.
+ * They were `static __forceinline` and MSVC /O1 inlined every call AND left
+ * the six bodies in the object - 347 bytes a fifth of the stager, code
+ * nothing calls (run 47738532005's listing). build.py is red on that now. */
+#define STG_INLINE           static
 /* outlined on purpose: called from many places, and a body inlined at
  * every one of them is what makes compiler-written shellcode large */
 #define STG_NOINLINE         __declspec(noinline)

@@ -50,7 +50,12 @@ def parse(d):
     while i < nsym:
         raw, value, scnum, _type, sclass, naux = struct.unpack_from("<8sIHHBB", d, symptr + i * 18)
         nm = _cstr(strtab, struct.unpack_from("<I", raw, 4)[0]) if raw[:4] == b"\0\0\0\0" else raw.rstrip(b"\0").decode("latin-1")
-        syms[i] = dict(name=nm, value=value, scnum=scnum, sclass=sclass)
+        # a function's symbol carries an auxiliary record whose second field
+        # is its size in bytes (IMAGE_AUX_SYMBOL_SYM: TagIndex, TotalSize)
+        size = None
+        if naux and (_type & 0x30) == 0x20:
+            size = struct.unpack_from("<I", d, symptr + (i + 1) * 18 + 4)[0]
+        syms[i] = dict(name=nm, value=value, scnum=scnum, sclass=sclass, size=size)
         i += 1 + naux
     return dict(machine=machine, optsz=optsz, nsym=nsym, sections=sections, syms=syms, strtab=strtab)
 
@@ -124,7 +129,35 @@ def extract(d, arch):
         if s["scnum"] == sec["index"]:
             symbols.setdefault(s["name"], s["value"])
     return dict(code=bytes(code), problems=problems, notes=notes, symbols=symbols,
-                section=sec["raw"], relocs=len(relocations(d, sec)), fixed=fixed)
+                section=sec["raw"], relocs=len(relocations(d, sec)), fixed=fixed, info=info)
+
+
+def unused_functions(d, keep=()):
+    """([(name, size)], [names without a size]) - the functions in the code
+    section that nothing in it refers to, and the function symbols that carry
+    no size and so could not be told. A function nothing calls is the copy of
+    an inline function a compiler may leave behind when it inlined every call
+    (MSVC /O1 did - 347 bytes of them in the first stager, a fifth of the
+    code). What refers to a function from inside the section is a REL32
+    relocation naming its symbol. `keep` names the ones reached from outside
+    it (the entry, by the prologue)."""
+    info = parse(d)
+    sec = code_section(info)
+    if sec is None:
+        return [], []
+    reached = set(keep)
+    for _vaddr, symndx, _rtype in relocations(d, sec):
+        if symndx in info["syms"]:
+            reached.add(info["syms"][symndx]["name"])
+    out, unknown = [], []
+    funcs = sorted((s for s in info["syms"].values() if s["scnum"] == sec["index"] and s["size"] is not None), key=lambda s: s["value"])
+    for s in funcs:
+        if s["name"] not in reached:
+            out.append((s["name"], s["size"]))
+    for s in sorted(set(s["name"] for s in info["syms"].values() if s["scnum"] == sec["index"]) - set(s["name"] for s in funcs)):
+        if s not in reached and not s.startswith(".") and not s.startswith("$") and s not in keep:
+            unknown.append(s)
+    return out, unknown
 
 
 def main():
@@ -154,6 +187,11 @@ def main():
     for name, off in sorted(r["symbols"].items(), key=lambda kv: kv[1]):
         if not name.startswith("$"):
             print("   %#06x %s" % (off, name))
+    dead, unknown = unused_functions(d)
+    for name, size in dead:
+        print("   unused: %-28s %5d bytes   (nothing in the section calls it; the entry shows here too)")
+    for name in unknown:
+        print("   no size on the symbol of %s: whether anything calls it is not told from here" % name)
     return 1 if r["problems"] else 0
 
 
