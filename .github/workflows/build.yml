@@ -329,7 +329,7 @@ jobs:
   # BEACON_RDLL_GENERATE hook gets, so the job checks it against that
   # extraction's contract instead of only compiling it.
   udrl:
-    name: udrl ${{ matrix.arch }} (reflective loader, stagers)
+    name: udrl ${{ matrix.arch }} (reflective loader, stagers, shells)
     runs-on: windows-2022
     strategy:
       fail-fast: false
@@ -453,6 +453,53 @@ jobs:
         run: |
           python stagers/selftest.py --arch ${{ matrix.arch }} --dir udrl\_build\stagers
           if ($LASTEXITCODE -ne 0) { throw "stagers self-test failed" }
+
+      # 2026-12-08: our staged EXE, service EXE and DLL (shells/README.md) -
+      # what the official small templates were for (artifact32.exe,
+      # artifact64.exe, the two service ones and the two DLLs). Their payload
+      # room is 1,036 bytes, the stagers of ours are 1.5-2 KB, so every staged
+      # file of ours went into one of the 310 KB ones. One source
+      # (shells/shell.c) per kind, architecture and seed, linked to a small PE
+      # by build.py - red on anything that would make a shell unusable or
+      # recognisable by its constants alone. The team server writes the payload
+      # behind the image, with a 28-byte record at the end of the file; the
+      # shells go into the udrl artifact next to the stagers.
+      - name: Build shells (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          python shells/build.py --arch ${{ matrix.arch }} --out udrl\_build\shells --toolchain msvc
+          if ($LASTEXITCODE -ne 0) { throw "shells build failed" }
+          "| shell | bytes |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "|---|---|" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          Get-Content udrl\_build\shells\manifest.txt | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
+            $n = $_.Split("`t")[0]
+            "| $n | $((Get-Item (Join-Path 'udrl\_build\shells' $n)).Length) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+
+      # into the same artifact as above (uploads of one job merge), and before
+      # the self-test for the same reason as the stagers
+      - name: Upload shells
+        uses: actions/upload-artifact@v4
+        with:
+          name: udrl-${{ matrix.arch }}
+          path: |
+            udrl\_build\shells\*.bin
+            udrl\_build\shells\manifest.txt
+
+      # Every shell is run for real: each one with the stagers' self-test stage
+      # behind it (three sizes), the DLL through shlhost.exe (host.c - rundll32
+      # ends with 0 whatever the entry returned), and the cases that must end
+      # with the shell's own code and not with a sum: another magic, another
+      # kind, a length the file does not carry, a changed byte, nothing behind
+      # the image. A shell that is built and not run is a shell whose record
+      # check, codec or way into the payload nobody has seen work on this
+      # compiler - the first zig build of the service exe returned into a
+      # saved register's slot on x86 and only the run showed it (shells/README.md).
+      - name: Self-test shells (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          python shells/selftest.py --arch ${{ matrix.arch }} --dir udrl\_build\shells
+          if ($LASTEXITCODE -ne 0) { throw "shells self-test failed" }
 
   covertvpn-v2:
     name: Covert VPN v2 (NDIS 6, direct I/O)
