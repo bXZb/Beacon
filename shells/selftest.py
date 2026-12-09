@@ -20,12 +20,20 @@ codec.
              2026-12-08), so it cannot say here what came back
   changed    the same stage with one byte different: the exit code is the
              other sum - it is the payload's number, not something fixed
+  behind    the file with bytes behind its record, which is what a code
+             signature is (the team server's signer and signtool put theirs at
+             the end of the file): jsign's 7,296 bytes, 40 KB of anything, and
+             a decoy that is not this shell's record - the record is looked
+             for from the end backwards, so each still gives the stage's sum
   the negative ones (exe seed 0, svc seed 1, dll seed 1), each ending with
              the shell's own code and not with a sum: another magic (0xE011),
              another kind (0xE011), a length the file does not carry (0xE012),
              the payload cut short (0xE012), a byte changed behind the record
-             (0xE016), no record behind the image (0xE011: its own last bytes
-             read as one), the image alone (0xE011)
+             (0xE016), no record behind the image (0xE011: an image alone is
+             looked through and has none), a decoy behind the record that is
+             this shell's kind of record and holds nothing (0xE012: the first
+             of its kind from the end is the one taken), 70 KB behind the
+             record (0xE011: 64 KB are looked)
 
 The service exe started by the service manager is not run here: that needs a
 service installed, and is a case of the lab workstation's live test.
@@ -167,6 +175,24 @@ def main():
                     print("%-4s %s: %s -> %s (wanted %d)%s" % ("ok" if ok else "FAIL", name, entry,
                                                                "0x%08X" % code if code is not None else "nothing", want,
                                                                (" - " + why) if why else ""))
+            # what is put behind the record afterwards is a code signature (the team server's signer
+            # and signtool append theirs at the end of the file): the record is looked for from the
+            # end backwards, so the file still runs - with jsign's size behind it (7,296 bytes with
+            # one certificate, measured 2026-12-09), with a decoy that is not this shell's record
+            # passed over, and up to 40 KB of anything
+            stage = st.make_stage(a.arch, 0)
+            want = st.stage_sum(a.arch, stage)
+            not_ours = format.RECORD.pack(magic ^ 1, format.VERSION, format.KINDS[kind], 16, 0, 0, 0)
+            for what, behind in (("7,296 bytes behind the record (a signature)", bytes(rnd.randrange(256) for _ in range(7296))),
+                                 ("a record of another variant's behind it, passed over", not_ours + bytes(rnd.randrange(256) for _ in range(100))),
+                                 ("40 KB behind the record", bytes(rnd.randrange(256) for _ in range(40000)))):
+                code, why = run(a.arch, kind, file_of(shell, stage, kind, seed, magic, rnd) + behind, where, host)
+                ok = code == want
+                good += ok
+                bad += not ok
+                print("%-4s %s: %s -> %s (wanted %d)%s" % ("ok" if ok else "FAIL", name, what,
+                                                           "0x%08X" % code if code is not None else "nothing", want,
+                                                           (" - " + why) if why else ""))
 
         # the negative ones: what the shell ends with when there is no payload to run
         stage = st.make_stage(a.arch, 0)
@@ -187,7 +213,15 @@ def main():
                 continue
             name, _k, _s, magic = row[0]
             shell = (dirpath / name).read_bytes()
-            for what, want, how in negatives:
+            # the first record of this shell's from the end is the one it takes: a decoy with its
+            # magic, version and kind is not passed over, and what it says of the payload is refused
+            decoy = format.RECORD.pack(magic, format.VERSION, format.KINDS[kind], 0, 0, 0, 0)
+            too_far = bytes(rnd.randrange(256) for _ in range(70000))
+            own = negatives + [
+                ("a record of this kind's behind it that holds nothing", 0xE012, decoy),
+                ("70 KB behind the record (past the 64 KB looked)", 0xE011, too_far),
+            ]
+            for what, want, how in own:
                 if how == "bare":
                     data = shell + bytes(10)
                 elif how == "image":
@@ -205,6 +239,9 @@ def main():
                     offset = format.RECORD.unpack_from(data, len(data) - format.RECORD.size)[5]
                     data[offset] ^= 0x40
                     data = bytes(data)
+                elif isinstance(how, bytes):
+                    # the file as it should be, with this behind its record
+                    data = file_of(shell, stage, kind, seed, magic, rnd) + how
                 else:
                     data = file_of(shell, stage, kind, seed, magic, rnd, how)
                 code, why = run(a.arch, kind, data, where, host)

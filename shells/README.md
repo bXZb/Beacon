@@ -33,7 +33,7 @@ toolchains; it is the file's checksum over the image as linked), and the
 team server does not run its `fixChecksum` over a file of ours - that one
 sums the whole file, the payload and the record behind the image included.
 The 28
-bytes at the end, little-endian (`format.py` is the reference and writes the
+bytes, little-endian (`format.py` is the reference and writes the
 vectors the team server's test is held to):
 
 | field | size | |
@@ -46,10 +46,24 @@ vectors the team server's test is held to):
 | offset | 8 | where the encoded payload is in the file |
 | sum | 4 | the encoded payload's bytes, added up |
 
-The shell opens its own file, reads the record, checks it, takes the payload
-out, checks the sum, decodes it, makes it executable and calls its first byte
+The record is written last, and the shell looks for it from the end of the
+file backwards, 64 KB (`SHL_BEHIND`): the last place whose magic, version and
+kind are its own is the record, and what lies behind it is not looked at. It
+opens its own file, finds the record, checks it, takes the payload out,
+checks the sum, decodes it, makes it executable and calls its first byte
 - the way every launcher of ours starts a stager. What the payload returns is
 the exit code; a stager does not return.
+
+**Signing.** What goes behind the record is a code signature: the Windows
+Stager Payload dialog has a Sign option (the team server signs with jsign),
+and signtool writes its signature at the end of the file too. Measured
+2026-12-09 (`_re/shl_signcheck.py`, a self-signed certificate, four shells):
+the first build read the last 28 bytes and nothing else, and a file signed as
+it is ended with 0xE011 - the signature was 7,296 bytes behind the record.
+Signing the image on its own and putting the payload behind the signature
+made the file run and Windows say it was not signed: the end is the only
+place a signature is taken. So the shell looks for its record, and a signed
+file is what it was. A signature of more than 64 KB is not looked behind.
 
 The codec is the seed's: 0 every byte XOR the key's low byte, 1 every byte
 XOR the key's byte at its index & 3, 2 every byte plus the key's low byte,
@@ -80,7 +94,13 @@ thing seen, and it is not a fault of the shell. Another (2026-12-09): the
 name in the dispatcher's table is empty, and that is enough - each of the
 four x64 shells, installed as a service of another name and started by
 `sc`, reported START_PENDING and then STOPPED with exit code 0, and left a
-suspended rundll32.exe whose parent was the service's own process.
+suspended rundll32.exe whose parent was the service's own process.) What
+ends that rundll32 is the beacon: `safe_exit` goes by the profile's
+`exit_func`, which is ExitProcess when the profile says nothing, so the
+session's `exit` takes the host with it (measured 2026-12-09 in the live
+test: gone a few seconds after `exit`). With a payload that only returns -
+the self-test's stage - the rundll32 stays, its primary thread suspended
+for good.
 
 **DLL.** The four exports all wait for the payload's thread and return its
 exit code. `DllMain` starts that thread on process attach and does not wait
@@ -89,6 +109,16 @@ the payload as well; a flag sees to it that it is started once. rundll32.exe
 ends with 0 whatever `StartW` returned (Windows 10 19044) - an operator
 loses nothing by it (the payload does not return), and the self-test calls
 the entries through `host.c`'s `shlhost.exe`, which ends with the return value.
+regsvr32 is not one that tells either: it takes what the entry gives back for
+an HRESULT and ends with 0 when the severity bit is clear - as the shells'
+own codes are (2026-12-09, `_re/shl_hostcheck.py`).
+
+Each entry is for the program that calls it that way. rundll32 calls an
+entry with `StartW`'s four arguments, and on x86 a `__stdcall` callee removes
+its own: the other three names can be given to rundll32 on x64 (the
+arguments travel in registers), and on x86 only `StartW` should - there
+`DllRegisterServer` and `DllUnregisterServer` are regsvr32's (`/s`, `/s /u`)
+and `DllGetClassObject` is COM's.
 
 ### The seeds
 
@@ -110,8 +140,8 @@ A variant has only its own way compiled in.
 
 | code | |
 |---|---|
-| 0xE011 | no record of this variant's at the end of the file: another kind, another magic, an image with nothing behind it (its own last bytes read as one) |
-| 0xE012 | the record points outside the file or past the limit |
+| 0xE011 | no record of this variant's in the last 64 KB of the file: another kind, another magic, an image with nothing behind it, a signature of more than 64 KB |
+| 0xE012 | the record points outside the file, past the limit or behind itself; or the first record of this kind's from the end says there is no payload (a decoy) |
 | 0xE013 | no memory, no protection, no thread |
 | 0xE014 | the file could not be opened or read, or is shorter than a record |
 | 0xE015 | the handoff to rundll32.exe failed |
@@ -149,8 +179,10 @@ over 4-byte shingles of the code section).
 `selftest.py` composes each shell the way the team server will with the
 stagers' self-test stage (40 bytes, 4 KB, 300 KB) and runs it: the exit code
 must be the stage's sum; once with one byte of the stage different (the
-number has to move with it); the DLL through the four names; and the
-negative ones, each with the shell's own code.
+number has to move with it); the DLL through the four names; once each with
+7,296 bytes, with 40 KB and with another variant's record-shaped bytes behind
+the record (a signature is what goes there, and the record is looked for from
+the end); and the negative ones, each with the shell's own code.
 
 zig is for a machine without MSVC (`--toolchain zig`): every variant
 compiles and links but the x86 DLL (zig's MinGW mode wants the exports under
@@ -200,18 +232,46 @@ leg stopped at the `/INCLUDE`.
   entry is called with the prototype its caller gives it now, and
   `DllGetClassObject` is a case as well.
 
+The fifth run (48239428392, 2026-12-09, 68c33f7) was green whole: eleven of
+eleven jobs, twelve shells built on each leg, 81 of 81 in the self-test on
+each. It is what shipped first.
+- **After it, from the workstation: a signed file did not run.** The shell
+  read the last 28 bytes of its file and nothing else, and the Windows Stager
+  Payload dialog has a Sign option - the team server's signer (jsign) puts the
+  signature at the end of the file. Four shells, a self-signed certificate:
+  0xE011 on each (The file, Signing). The record is looked for from the end
+  backwards now, and the self-test has the cases (three for each shell, two
+  negatives for three).
+
 ## Measured
 
-First build, 2026-12-08, zig on the workstation (MSVC's full table goes
-here with the run that ships):
+The shells that look for their record from the end, zig on the workstation
+(2026-12-09, the pre-check; the x86 DLL is not linked under zig): exe.x64
+4,608 / 5,120 / 4,608 / 4,608 (most alike 0.32), svc.x64 5,632 / 6,656 /
+6,144 / 5,632 (0.57), dll.x64 5,120 x 4 (0.47), exe.x86 4,608 / 5,120 /
+5,120 / 4,096 (0.47), svc.x86 6,144 / 6,656 / 6,144 / 5,632 (0.53); self-test
+123 of 123 on x64, 74 of 74 on x86. MSVC's table of the run that ships goes
+here with the run.
+
+Before that change - the fifth CI run (2026-12-09), MSVC 14.44 on GitHub's
+runner, the record in the last 28 bytes. The twenty-four are 103,936 bytes
+together, 3.5-5 KB a file, where the large template each of them takes the
+place of is 310 KB:
 
 | | s0 | s1 | s2 | s3 | most alike |
 |---|---|---|---|---|---|
-| exe.x64 | 3,584 | 4,096 | 4,608 | 4,608 | 0.38 |
-| svc.x64 | 4,608 | 5,632 | 6,144 | 5,632 | 0.64 |
-| dll.x64 | 4,096 | 4,096 | 4,608 | 5,120 | 0.62 |
-| exe.x86 | 3,584 | 4,096 | 4,096 | 4,608 | 0.51 |
-| svc.x86 | 5,120 | 5,120 | 5,632 | 5,632 | 0.74 |
+| exe.x64 | 3,584 | 4,608 | 4,096 | 3,584 | 0.38 |
+| svc.x64 | 5,120 | 5,120 | 5,120 | 5,120 | 0.47 |
+| dll.x64 | 4,608 | 4,608 | 4,608 | 4,608 | 0.43 |
+| exe.x86 | 3,584 | 4,096 | 3,584 | 3,584 | 0.47 |
+| svc.x86 | 4,096 | 5,120 | 5,120 | 4,608 | 0.57 |
+| dll.x86 | 3,584 | 4,096 | 4,096 | 3,584 | 0.55 |
 
-Self-test on the same: x64 77 of 77, x86 46 of 46 (the x86 DLL is not
-linked under zig).
+Self-test on the same: x64 81 of 81, x86 81 of 81. A file with a stager of
+ours (1.5-2.1 KB) behind it is 5.1-7.4 KB.
+
+link.exe says `LNK4104: export of symbol '...' should be PRIVATE` for the
+three names that are not StartW, on both architectures. The export directory
+carries the four names (`build.py` reads it, and the build is red on any
+other set) and the self-test calls each; the warning is in the manifest's
+note column, and why StartW is the one it does not name was not run down.

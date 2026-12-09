@@ -17,9 +17,14 @@ The 28 bytes at the end, little-endian:
 The codec is the seed's (seed & 3): 0 every byte XOR the low byte of the key;
 1 every byte XOR the key's byte at its index & 3; 2 every byte plus the low
 byte of the key; 3 every byte XOR the key's low byte rotated left by its
-index & 7. The team server writes the file (shells/StagedShell.java); this
-writes and reads it, for the self-test and for the vectors the team server's
-test is held to.
+index & 7.
+
+The record is written last. The shell looks for it from the end of the file
+backwards, 64 KB (BEHIND): a code signature put behind it afterwards - the
+team server's signer and signtool append theirs at the end of the file - is
+passed over (2026-12-09). The team server writes the file (shells/StagedShell.java);
+this writes and reads it, for the self-test and for the vectors the team
+server's test is held to.
 
 usage: format.py --vectors     print the vectors (python format.py --vectors)
 """
@@ -30,6 +35,7 @@ VERSION = 1
 KINDS = {"exe": 1, "svc": 2, "dll": 3}
 CAP = 0x1000000           # what a payload may be long (SHL_CAP of shell.c)
 PAD = 64                  # what a pad may be long, at most: 0..63 bytes
+BEHIND = 0x10000          # how far back from the end the record is looked for (SHL_BEHIND of shell.c)
 CODECS = ("byte-xor", "dword-xor", "byte-add", "rotate-xor")
 RECORD = struct.Struct("<IHHIIQI")     # magic, version, kind, length, key, offset, sum: 28 bytes
 
@@ -72,15 +78,23 @@ def compose(shell, payload, kind, seed, key, magic, pad1=b"", pad2=b""):
     return shell + pad1 + encoded + pad2 + record
 
 
-def read(data):
-    """-> (record dict, the encoded payload) of a file, or raises ValueError"""
-    if len(data) < RECORD.size:
-        raise ValueError("no record: %d bytes" % len(data))
-    magic, version, kind, length, key, offset, _sum = RECORD.unpack_from(data, len(data) - RECORD.size)
-    if offset + length > len(data) - RECORD.size:
-        raise ValueError("the record points outside the file: %d +%d of %d" % (offset, length, len(data)))
-    return dict(magic=magic, version=version, kind=kind, length=length, key=key, offset=offset, sum=_sum), \
-        data[offset:offset + length]
+def read(data, magic=None):
+    """-> (record dict, the encoded payload) of a file, or raises ValueError.
+    The record is looked for from the end backwards, as the shell does (shell.c,
+    shl_find): a code signature put behind it afterwards is passed over. A place
+    is the record when its version and kind are one's, its length is neither
+    nothing nor past the limit, and the payload lies before it; with `magic`,
+    only a record of that variant's is. The dict has the record's place in the
+    file as "at"."""
+    n = len(data)
+    last = n - RECORD.size
+    for at in range(last, max(-1, last - BEHIND), -1):
+        m, version, kind, length, key, offset, _sum = RECORD.unpack_from(data, at)
+        if (magic is None or m == magic) and version == VERSION and kind in KINDS.values() \
+                and 0 < length <= CAP and offset + length <= at:
+            return dict(magic=m, version=version, kind=kind, length=length, key=key, offset=offset, sum=_sum, at=at), \
+                   data[offset:offset + length]
+    raise ValueError("no record in the last %d bytes" % min(n, BEHIND + RECORD.size))
 
 
 def payload_of(data, seed):
