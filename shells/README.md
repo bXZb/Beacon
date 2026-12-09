@@ -76,7 +76,11 @@ way it is the EXE. One thing measured on the way (2026-12-08, Windows 10
 19044): asked outside a service, `StartServiceCtrlDispatcherA` raises one
 first-chance exception inside RPCRT4 (code 5), which the runtime handles
 itself before the call returns FALSE - under a debugger it is the first
-thing seen, and it is not a fault of the shell.
+thing seen, and it is not a fault of the shell. Another (2026-12-09): the
+name in the dispatcher's table is empty, and that is enough - each of the
+four x64 shells, installed as a service of another name and started by
+`sc`, reported START_PENDING and then STOPPED with exit code 0, and left a
+suspended rundll32.exe whose parent was the service's own process.
 
 **DLL.** The four exports all wait for the payload's thread and return its
 exit code. `DllMain` starts that thread on process attach and does not wait
@@ -156,7 +160,7 @@ that added twice, the service EXE's return into a register's slot, the
 payload page that was run when it did not add up, and the two seeds that
 were one program. What ships is MSVC's.
 
-## What the first three CI runs found
+## What the first four CI runs found
 
 The zig pre-check on the workstation had 20 of the 24 running; the first
 run on MSVC (48045501336, 2026-12-08) wrote nothing.
@@ -185,6 +189,16 @@ an artifact is immutable in a job, and a second upload of its name is a 409.
 The shells are in the first upload's path list now. The third run: the x64
 leg green whole (twelve built, 77 of 77 in the self-test on MSVC), the x86
 leg stopped at the `/INCLUDE`.
+- **x86, the self-test (48238309182): `DllRegisterServer` and
+  `DllUnregisterServer` ended with 0xC0000005 on all four seeds** - while
+  `StartW` on the same DLLs gave the stage's sum, and the x86 EXE and
+  service EXE gave theirs. The fault was in the self-test's own loader:
+  host.c called every entry with `StartW`'s four arguments, and on x86 a
+  `__stdcall` callee removes its own - sixteen bytes the caller never got
+  back. (x64 passes its arguments in registers and never saw it; zig does
+  not link the x86 DLL, so the workstation's pre-check had not either.) Each
+  entry is called with the prototype its caller gives it now, and
+  `DllGetClassObject` is a case as well.
 
 ## Measured
 

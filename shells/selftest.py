@@ -13,7 +13,8 @@ codec.
              the program it is (the service exe run by hand is the exe)
   dll        each seed through shlhost.exe (host.c: LoadLibrary, the entry
              called, the process ended with what it returned) with StartW, and
-             once each with DllRegisterServer and DllUnregisterServer.
+             once each with DllRegisterServer, DllUnregisterServer and
+             DllGetClassObject - each with the prototype its caller gives it.
              rundll32.exe is what an operator runs the DLL with, but it ends
              with 0 whatever the entry returned (Windows 10 19044, measured
              2026-12-08), so it cannot say here what came back
@@ -154,7 +155,9 @@ def main():
                 "ok" if ok else "FAIL", name, "0x%08X" % code if code is not None else "nothing", other,
                 (" - " + why) if why else ""))
             if kind == "dll":
-                for entry in ("DllRegisterServer", "DllUnregisterServer"):
+                # each with the prototype its caller gives it (host.c): on x86 the callee
+                # removes its own arguments, and one entry's are not another's
+                for entry in ("DllRegisterServer", "DllUnregisterServer", "DllGetClassObject"):
                     stage = st.make_stage(a.arch, 0)
                     want = st.stage_sum(a.arch, stage)
                     code, why = run(a.arch, kind, file_of(shell, stage, kind, seed, magic, rnd), where, host, entry)

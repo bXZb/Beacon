@@ -5,7 +5,15 @@
  * runs it with; it does not tell what the entry returned: on Windows 10
  * (19044) it ends with 0 whatever StartW gives back (the self-test of
  * 2026-12-08 saw 0 for a stage's sum and 0 for a refused record alike). So the
- * self-test calls the entry through this one, the same two arguments' worth.
+ * self-test calls the entry through this one.
+ *
+ * Each entry is called with its own prototype, as the program that calls it
+ * does: StartW takes four arguments (rundll32), the other three none or
+ * pointers (regsvr32, COM). On x86 a __stdcall callee removes its own
+ * arguments, so StartW's four called into DllRegisterServer left the stack
+ * sixteen bytes off in the first build of this file (run 48238309182: the x86
+ * leg's self-test died with 0xC0000005 on both of them; x64 passes its
+ * arguments in registers and never saw it).
  *
  *   shlhost.exe <dll> [entry]      entry is StartW when not named
  *
@@ -17,20 +25,37 @@
 #endif
 #include <windows.h>
 
-typedef DWORD (WINAPI *SHL_HOST_ENTRY)(HWND window, HINSTANCE instance, LPSTR command, int show);
+typedef DWORD (WINAPI *SHL_START)(HWND window, HINSTANCE instance, LPWSTR command, int show);
+typedef HRESULT (WINAPI *SHL_VOID)(void);
+typedef HRESULT (WINAPI *SHL_CLASS)(REFCLSID clsid, REFIID iid, LPVOID *out);
+
+static int same(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
 
 int main(int argc, char **argv)
 {
     HMODULE module;
-    SHL_HOST_ENTRY entry;
+    FARPROC entry;
+    const char *name;
 
     if (argc < 2)
         return 0xE020;
     module = LoadLibraryA(argv[1]);
     if (module == NULL)
         return 0xE021;
-    entry = (SHL_HOST_ENTRY)GetProcAddress(module, argc > 2 ? argv[2] : "StartW");
+    name = argc > 2 ? argv[2] : "StartW";
+    entry = GetProcAddress(module, name);
     if (entry == NULL)
         return 0xE022;
-    return (int)entry(NULL, NULL, "", 0);
+    if (same(name, "StartW"))
+        return (int)((SHL_START)entry)(NULL, NULL, L"", 0);
+    if (same(name, "DllGetClassObject"))
+        return (int)((SHL_CLASS)entry)(NULL, NULL, NULL);
+    return (int)((SHL_VOID)entry)();
 }
