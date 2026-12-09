@@ -113,7 +113,7 @@ A variant has only its own way compiled in.
 | 0xE015 | the handoff to rundll32.exe failed |
 | 0xE016 | what lies where the record points does not add up to what was written |
 
-### Why `shl_go` ends its thread and does not return
+### Why `shl_run` ends its thread and does not return
 
 The payload is called the way a thread is called, with one argument of the
 callee's to remove - and a callee that returns may leave it there: the x86
@@ -156,7 +156,7 @@ that added twice, the service EXE's return into a register's slot, the
 payload page that was run when it did not add up, and the two seeds that
 were one program. What ships is MSVC's.
 
-## What the first two CI runs found
+## What the first three CI runs found
 
 The zig pre-check on the workstation had 20 of the 24 running; the first
 run on MSVC (48045501336, 2026-12-08) wrote nothing.
@@ -175,12 +175,16 @@ run on MSVC (48045501336, 2026-12-08) wrote nothing.
   on the workstation first (`--entry=_shl_entry`: undefined `__shl_entry`)
   and I had put it down to the toolchain. The entry is given as the C name
   now, on both (`shl_entry`; `shl_dlmain@12` for the DLL).
+- **x86 again (48237418455): `/INCLUDE:`.** The `/INCLUDE` I had added for
+  the first reading was the one symbol the linker could not find: it wants
+  the name as the object spells it (`_shl_entry`), where `/ENTRY:` takes
+  the C name. It is gone - the entry point is a root of its own.
 
-The second run: the x64 leg built all twelve - EXE 3,584 / 5,120 / 5,120 /
-3,584, service EXE 5,120 / 6,144 / 6,144 / 5,120, DLL 4,608 / 5,120 / 5,120 /
-4,608 bytes, two seeds of one kind at most 0.54 alike - and lost them at the
-upload: an artifact is immutable in a job, and a second upload of its name
-is a 409. The shells are in the first upload's path list now.
+The second run: the x64 leg built all twelve and lost them at the upload -
+an artifact is immutable in a job, and a second upload of its name is a 409.
+The shells are in the first upload's path list now. The third run: the x64
+leg green whole (twelve built, 77 of 77 in the self-test on MSVC), the x86
+leg stopped at the `/INCLUDE`.
 
 ## Measured
 

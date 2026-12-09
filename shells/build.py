@@ -36,6 +36,7 @@ exit 0 = every shell written and clean, 1 = not.
 """
 import argparse
 import hashlib
+import re
 import shutil
 import struct
 import subprocess
@@ -74,6 +75,8 @@ LIBS = ["kernel32.lib", "libcmt.lib", "libvcruntime.lib", "libucrt.lib"]
 # the Metasploit shellcode the official stagers are made of
 MSF = [bytes.fromhex("fc e8 89 00 00 00 60 89 e5 31 d2 64"),
        bytes.fromhex("fc 48 83 e4 f0 e8 c8 00 00 00 41 51")]
+# what the compiler and the linker said without failing, by shell (said in the report)
+WARNINGS = {}
 
 
 def magic_of(kind, arch, seed):
@@ -98,9 +101,12 @@ def build_one(toolchain, zig, arch, kind, seed, work, out):
         r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True, errors="replace")
         if r.returncode != 0 or not obj.exists():
             return "compile failed (msvc):\n%s%s" % (r.stdout[-3000:], r.stderr[-3000:])
-        # /INCLUDE: the entry is not called by anything, and nothing else is to say whether
-        # the linker's /OPT:REF keeps what nothing refers to
-        cmd = ["link", "/NOLOGO", "/SUBSYSTEM:WINDOWS", "/ENTRY:" + symbol, "/INCLUDE:" + symbol.split("@")[0],
+        cstdout = r.stdout + r.stderr
+        # No /INCLUDE: it was put here for a reading of the first run that was
+        # wrong (the entry thrown away), and it wants the symbol as the object
+        # spells it (_shl_entry on x86) while /ENTRY: takes the C name - the
+        # third run (48237418455) lost the x86 leg to that alone
+        cmd = ["link", "/NOLOGO", "/SUBSYSTEM:WINDOWS", "/ENTRY:" + symbol,
                "/MACHINE:" + ("X64" if arch == "x64" else "X86"), "/DYNAMICBASE", "/NXCOMPAT", "/Brepro", "/OUT:" + str(out)] \
             + (["/DLL", "/NOIMPLIB", "/DEF:" + str(HERE / "shell.def")] if dll else []) \
             + [str(obj)] + LIBS + (["advapi32.lib"] if kind == "svc" else [])
@@ -111,6 +117,7 @@ def build_one(toolchain, zig, arch, kind, seed, work, out):
         r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True, errors="replace")
         if r.returncode != 0 or not obj.exists():
             return "compile failed (zig):\n%s%s" % (r.stdout[-3000:], r.stderr[-3000:])
+        cstdout = r.stdout + r.stderr
         cmd = [str(zig), "cc", "-target", TARGET[arch], "-nostdlib", "-o", str(out), str(obj)] \
             + (["-shared"] if dll else []) \
             + ["-Wl,--entry=" + symbol, "-Wl,--subsystem=windows"] \
@@ -120,6 +127,16 @@ def build_one(toolchain, zig, arch, kind, seed, work, out):
         # under zig the link is the convenience: the compile is what the pre-check is for
         return "link failed (%s)%s:\n%s%s" % (toolchain, "" if toolchain == "msvc" else " (said, not red: zig)",
                                              r.stdout[-3000:], r.stderr[-3000:])
+    # what the tools said on the way and did not fail on, once per message
+    # (the path in front of a compiler message taken off)
+    said = []
+    for text in (cstdout, r.stdout, r.stderr):
+        for line in text.splitlines():
+            if "warning " in line:
+                note = re.sub(r"^.*?(shell\.c\(|LINK : |shell\.def : )", r"\1", line.strip())
+                if note not in said:
+                    said.append(note)
+    WARNINGS[out.stem] = said
     set_checksum(out)
     return None
 
@@ -338,6 +355,7 @@ def main():
                 bad += 1
                 continue
             problems, notes = check(a.arch, kind, data, info, a.max_size, strict)
+            notes.extend(w for w in WARNINGS.get(name, []) if w not in notes)
             if problems:
                 report.append("%s: cannot ship:\n   %s" % (name, "\n   ".join(problems)))
                 bad += 1
