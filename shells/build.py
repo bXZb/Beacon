@@ -15,6 +15,8 @@ A build is red when
   - the DLL's exports are not the four names the official one has; the other
     two kinds export anything
   - it is longer than --max-size bytes (8192: a staged file is this and 2 KB)
+  - its CheckSum field is not the linked image's own (set_checksum puts it
+    there for both toolchains; the team server leaves it as it is)
   - it carries one of the two Metasploit prologues the official stagers are
     known by
   - two builds of one variant do not give the same bytes
@@ -51,12 +53,17 @@ SEEDS = [0, 1, 2, 3]
 MAX_SIZE = 8192
 MAX_SIM = 0.75
 MACHINE = {"x64": 0x8664, "x86": 0x14C}
-# the entry the linker is told: shl_entry / shl_dlmain of shell.c, as the
-# compiler names them (x86 prefixes an underscore and, for the stdcall one,
-# adds the bytes of its arguments; zig's lld-link puts the underscore in
-# itself)
-ENTRY = {"msvc": {"x64": "shl_entry", "x86": "_shl_entry"}, "zig": {"x64": "shl_entry", "x86": "shl_entry"}}
-DLMAIN = {"msvc": {"x64": "shl_dlmain", "x86": "_shl_dlmain@12"}, "zig": {"x64": "shl_dlmain", "x86": "shl_dlmain@12"}}
+# The entry the linker is told, as the C name it is in shell.c: on x86 the
+# linker puts the underscore in front of what it is given itself (and the
+# bytes of the arguments of a __stdcall one are part of the name it wants),
+# so shl_entry - not _shl_entry, which is looked for as __shl_entry. The
+# first two CI runs lost the x86 EXE and service EXE to that (LNK2001
+# __shl_entry, runs 48045501336 and 48235605921), and I had read it as the
+# entry thrown away and changed other flags; zig's lld-link does the same
+# (--entry=_shl_entry: undefined __shl_entry), and the workstation's
+# pre-check had shown it first.
+ENTRY = {"x64": "shl_entry", "x86": "shl_entry"}
+DLMAIN = {"x64": "shl_dlmain", "x86": "shl_dlmain@12"}
 # /O2 for seeds 1 and 2, /O1 for 0 and 3 (the table at the top of shell.c)
 OPT = {0: "/O1", 1: "/O2", 2: "/O2", 3: "/O1"}
 EXPORTS = ["DllGetClassObject", "DllRegisterServer", "DllUnregisterServer", "StartW"]
@@ -82,23 +89,18 @@ def build_one(toolchain, zig, arch, kind, seed, work, out):
     defs = ["SHL_KIND=%d" % format.KINDS[kind], "SHL_SEED=%d" % seed]
     dll = kind == "dll"
     opt = OPT[seed % 4].replace("/", "-", 1)
-    entry = ENTRY[toolchain][arch]
-    dlmain = DLMAIN[toolchain][arch]
+    symbol = DLMAIN[arch] if dll else ENTRY[arch]
     if out.exists():
         out.unlink()
     if toolchain == "msvc":
-        # /Gy-: /O1 and /O2 imply /Gy, and a function nobody calls is a COMDAT
-        # the linker's /OPT:REF throws away - on x86 the entry was one (x64's
-        # every function is held by its unwind information), and the first CI
-        # run could not find it (run 48045501336: LNK2001 __shl_entry). The
-        # /INCLUDE on the link is the same, said to the linker.
-        cmd = ["cl", "/nologo", "/W3", OPT[seed % 4], "/Gy-", "/GS-", "/MT", "/c"] + ["/D" + d for d in defs] \
+        cmd = ["cl", "/nologo", "/W3", OPT[seed % 4], "/GS-", "/MT", "/c"] + ["/D" + d for d in defs] \
             + ["/I" + str(work), "/Fo" + str(obj), "/Fa" + str(work / "shell.asm"), str(HERE / "shell.c")]
         r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True, errors="replace")
         if r.returncode != 0 or not obj.exists():
             return "compile failed (msvc):\n%s%s" % (r.stdout[-3000:], r.stderr[-3000:])
-        symbol = dlmain if dll else entry
-        cmd = ["link", "/NOLOGO", "/SUBSYSTEM:WINDOWS", "/ENTRY:" + symbol, "/INCLUDE:" + symbol,
+        # /INCLUDE: the entry is not called by anything, and nothing else is to say whether
+        # the linker's /OPT:REF keeps what nothing refers to
+        cmd = ["link", "/NOLOGO", "/SUBSYSTEM:WINDOWS", "/ENTRY:" + symbol, "/INCLUDE:" + symbol.split("@")[0],
                "/MACHINE:" + ("X64" if arch == "x64" else "X86"), "/DYNAMICBASE", "/NXCOMPAT", "/Brepro", "/OUT:" + str(out)] \
             + (["/DLL", "/NOIMPLIB", "/DEF:" + str(HERE / "shell.def")] if dll else []) \
             + [str(obj)] + LIBS + (["advapi32.lib"] if kind == "svc" else [])
@@ -111,14 +113,57 @@ def build_one(toolchain, zig, arch, kind, seed, work, out):
             return "compile failed (zig):\n%s%s" % (r.stdout[-3000:], r.stderr[-3000:])
         cmd = [str(zig), "cc", "-target", TARGET[arch], "-nostdlib", "-o", str(out), str(obj)] \
             + (["-shared"] if dll else []) \
-            + ["-Wl,--entry=" + (dlmain if dll else entry), "-Wl,--subsystem=windows"] \
+            + ["-Wl,--entry=" + symbol, "-Wl,--subsystem=windows"] \
             + ["-lkernel32"] + (["-ladvapi32"] if kind == "svc" else [])
     r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True, errors="replace")
     if r.returncode != 0 or not out.exists():
         # under zig the link is the convenience: the compile is what the pre-check is for
         return "link failed (%s)%s:\n%s%s" % (toolchain, "" if toolchain == "msvc" else " (said, not red: zig)",
                                              r.stdout[-3000:], r.stderr[-3000:])
+    set_checksum(out)
     return None
+
+
+def checksum_at(data):
+    """where the optional header's CheckSum is"""
+    return struct.unpack_from("<I", data, 0x3C)[0] + 24 + 64
+
+
+def checksum(data):
+    """the PE checksum over the whole of what is given: its 16-bit words with
+    the CheckSum field left out, folded, and the length added. Given the image
+    as linked - nothing stands behind it yet - it is the image's own number,
+    what a linker's /RELEASE writes. (Measured on this workstation,
+    2026-12-09: the headers of notepad.exe and rundll32.exe, and of the
+    signed kernel32.dll, ntdll.dll and advapi32.dll over their whole files,
+    certificates included; over the image alone the signed ones differ, so
+    this is a file's checksum, not an image's.)"""
+    at = checksum_at(data)
+    end = len(data)
+    total = 0
+    for i in range(0, end, 2):
+        if at <= i < at + 4:               # the field itself: four zero bytes to this sum
+            continue
+        total += data[i] | (data[i + 1] << 8 if i + 1 < end else 0)
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return (total + end) & 0xFFFFFFFF
+
+
+def set_checksum(path):
+    """-> what the linker left in the CheckSum field. The field is the linked
+    image's own checksum afterwards, for both toolchains: the team server
+    does not run its fixChecksum over a file of ours - that sums the whole
+    file, the payload and the record behind the image included, and the
+    image would differ from the shipped one by what the payload made of four
+    bytes"""
+    data = bytearray(path.read_bytes())
+    at = checksum_at(data)
+    left = struct.unpack_from("<I", data, at)[0]
+    struct.pack_into("<I", data, at, 0)
+    struct.pack_into("<I", data, at, checksum(data))
+    path.write_bytes(bytes(data))
+    return left
 
 
 def build_host(toolchain, zig, arch, where):
@@ -222,6 +267,8 @@ def check(arch, kind, data, info, max_size, strict):
             problems.append("carries a Metasploit prologue (%s)" % m.hex(" "))
     if b"A" * 1024 in data:
         problems.append("carries the official templates' 1024 A's")
+    if struct.unpack_from("<I", data, checksum_at(data))[0] != checksum(data):
+        problems.append("the CheckSum field is not the image's own")
     return problems, notes
 
 

@@ -27,7 +27,12 @@ One source (`shell.c`) per kind, architecture (`x64`, `x86`) and seed
 the image as linked | pad (0..63) | the payload, encoded | pad (0..63) | 28 bytes
 ```
 
-Nothing in the image is touched - no splice, no checksum to fix. The 28
+Nothing in the image is touched - no splice, and no checksum to fix:
+the header's CheckSum is the linked image's own (build.py sets it for both
+toolchains; it is the file's checksum over the image as linked), and the
+team server does not run its `fixChecksum` over a file of ours - that one
+sums the whole file, the payload and the record behind the image included.
+The 28
 bytes at the end, little-endian (`format.py` is the reference and writes the
 vectors the team server's test is held to):
 
@@ -151,27 +156,31 @@ that added twice, the service EXE's return into a register's slot, the
 payload page that was run when it did not add up, and the two seeds that
 were one program. What ships is MSVC's.
 
-## What the first CI run found
+## What the first two CI runs found
 
-Run 48045501336 (MSVC, 2026-12-08): the zig pre-check on the workstation
-had 20 of the 24 running; on the runner nothing was written, for two faults
-the pre-check cannot see.
+The zig pre-check on the workstation had 20 of the 24 running; the first
+run on MSVC (48045501336, 2026-12-08) wrote nothing.
 
-- **x86, EXE and service EXE: `LNK2001 __shl_entry`.** `/O1` and `/O2`
-  imply `/Gy`: every function is a COMDAT of its own, and the linker's
-  `/OPT:REF` throws away the ones nothing refers to - and nothing refers to
-  an entry. On x64 every function is held by its unwind information, so the
-  same source linked there and passed its checks. The compile is `/Gy-` now
-  and the link says `/INCLUDE`.
 - **The DLL, both architectures: `C2375 DllGetClassObject: redefinition;
   different linkage`.** MSVC refuses a definition with
   `__declspec(dllexport)` beside the SDK's declaration of it; MinGW's
   headers (zig) do not. The four are exported by `shell.def` at the link
   now, which also gives the names undecorated on x86 whatever the compiler
   makes of a `__stdcall` one.
+- **x86, EXE and service EXE: `LNK2001 __shl_entry`.** I read it as the
+  entry's COMDAT thrown away by `/OPT:REF` and changed flags for that; the
+  second run (48235605921) said the same. The cause was the name: the linker
+  puts the underscore in front of what `/ENTRY:` is given on x86, so
+  `_shl_entry` was looked for as `__shl_entry`. zig's lld-link had said so
+  on the workstation first (`--entry=_shl_entry`: undefined `__shl_entry`)
+  and I had put it down to the toolchain. The entry is given as the C name
+  now, on both (`shl_entry`; `shl_dlmain@12` for the DLL).
 
-MSVC's x64 EXE and service EXE from that run: 3,584 / 4,608 / 4,096 /
-3,584 and 5,120 bytes, two seeds of one kind at most 0.39 and 0.48 alike.
+The second run: the x64 leg built all twelve - EXE 3,584 / 5,120 / 5,120 /
+3,584, service EXE 5,120 / 6,144 / 6,144 / 5,120, DLL 4,608 / 5,120 / 5,120 /
+4,608 bytes, two seeds of one kind at most 0.54 alike - and lost them at the
+upload: an artifact is immutable in a job, and a second upload of its name
+is a 409. The shells are in the first upload's path list now.
 
 ## Measured
 

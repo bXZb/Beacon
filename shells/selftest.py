@@ -78,10 +78,26 @@ def file_of(shell, stage, kind, seed, magic, rnd, fix=None):
     return bytes(data)
 
 
+def put(path, data):
+    """write the next file over the one a shell has just run from: the image
+    can still be held for a moment after its process is gone (seen once on
+    the workstation, 2026-12-09: PermissionError on the 36th case)"""
+    for attempt in range(40):
+        try:
+            if path.exists():
+                path.unlink()
+            path.write_bytes(data)
+            return True
+        except PermissionError:
+            time.sleep(0.5)
+    return False
+
+
 def run(arch, kind, data, where, host=None, entry=None, timeout=60):
     """-> (exit code or None, why it is None)"""
     path = where / ("shell" + (".dll" if kind == "dll" else ".exe"))
-    path.write_bytes(data)
+    if not put(path, data):
+        return None, "the file could not be written in 20 s"
     cmd = [str(host), str(path), entry or "StartW"] if kind == "dll" else [str(path)]
     try:
         r = subprocess.run(cmd, cwd=str(where), timeout=timeout)

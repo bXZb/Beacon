@@ -422,7 +422,31 @@ jobs:
             "| $n | $((Get-Item (Join-Path 'udrl\_build\stagers' $n)).Length) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           }
 
-      # Uploaded before the self-test, not after it: when the test is red the
+      # 2026-12-08: our staged EXE, service EXE and DLL (shells/README.md) -
+      # what the official small templates were for (artifact32.exe,
+      # artifact64.exe, the two service ones and the two DLLs). Their payload
+      # room is 1,036 bytes, the stagers of ours are 1.5-2 KB, so every staged
+      # file of ours went into one of the 310 KB ones. One source
+      # (shells/shell.c) per kind, architecture and seed, linked to a small PE
+      # by build.py - red on anything that would make a shell unusable or
+      # recognisable by its constants alone. The team server writes the payload
+      # behind the image, with a 28-byte record at the end of the file. Built
+      # before the upload, into the same artifact as the stagers: an artifact
+      # is immutable in a job, and a second upload of its name is a 409 (run
+      # 48235605921's x64 leg had all twelve shells and lost them there).
+      - name: Build shells (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          python shells/build.py --arch ${{ matrix.arch }} --out udrl\_build\shells --toolchain msvc
+          if ($LASTEXITCODE -ne 0) { throw "shells build failed" }
+          "| shell | bytes |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "|---|---|" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          Get-Content udrl\_build\shells\manifest.txt | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
+            $n = $_.Split("`t")[0]
+            "| $n | $((Get-Item (Join-Path 'udrl\_build\shells' $n)).Length) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+
+      # Uploaded before the self-tests, not after them: when a test is red the
       # blobs and the assembly listings (cl /Fa) are what the fault is read
       # in. An artifact of a run whose job failed carries blobs nobody has
       # seen work - the deploy scripts look at the run's conclusion.
@@ -437,6 +461,9 @@ jobs:
             udrl\_build\stagers\*.bin
             udrl\_build\stagers\manifest.txt
             udrl\_build\stagers\_work\*\core.asm
+            udrl\_build\shells\*.bin
+            udrl\_build\shells\manifest.txt
+            udrl\_build\shells\_work\*\shell.asm
 
       # Every blob is run for real: into a notepad of its bitness, against
       # something of the test's own on 127.0.0.1 (an HTTP / HTTPS mock; for the
@@ -453,40 +480,6 @@ jobs:
         run: |
           python stagers/selftest.py --arch ${{ matrix.arch }} --dir udrl\_build\stagers
           if ($LASTEXITCODE -ne 0) { throw "stagers self-test failed" }
-
-      # 2026-12-08: our staged EXE, service EXE and DLL (shells/README.md) -
-      # what the official small templates were for (artifact32.exe,
-      # artifact64.exe, the two service ones and the two DLLs). Their payload
-      # room is 1,036 bytes, the stagers of ours are 1.5-2 KB, so every staged
-      # file of ours went into one of the 310 KB ones. One source
-      # (shells/shell.c) per kind, architecture and seed, linked to a small PE
-      # by build.py - red on anything that would make a shell unusable or
-      # recognisable by its constants alone. The team server writes the payload
-      # behind the image, with a 28-byte record at the end of the file; the
-      # shells go into the udrl artifact next to the stagers.
-      - name: Build shells (${{ matrix.arch }})
-        shell: pwsh
-        run: |
-          python shells/build.py --arch ${{ matrix.arch }} --out udrl\_build\shells --toolchain msvc
-          if ($LASTEXITCODE -ne 0) { throw "shells build failed" }
-          "| shell | bytes |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          "|---|---|" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          Get-Content udrl\_build\shells\manifest.txt | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
-            $n = $_.Split("`t")[0]
-            "| $n | $((Get-Item (Join-Path 'udrl\_build\shells' $n)).Length) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          }
-
-      # into the same artifact as above (uploads of one job merge), and before
-      # the self-test for the same reason as the stagers: when the test is
-      # red, the assembly listings (cl /Fa) are what the fault is read in
-      - name: Upload shells
-        uses: actions/upload-artifact@v4
-        with:
-          name: udrl-${{ matrix.arch }}
-          path: |
-            udrl\_build\shells\*.bin
-            udrl\_build\shells\manifest.txt
-            udrl\_build\shells\_work\*\shell.asm
 
       # Every shell is run for real: each one with the stagers' self-test stage
       # behind it (three sizes), the DLL through shlhost.exe (host.c - rundll32
