@@ -151,10 +151,32 @@ that added twice, the service EXE's return into a register's slot, the
 payload page that was run when it did not add up, and the two seeds that
 were one program. What ships is MSVC's.
 
+## What the first CI run found
+
+Run 48045501336 (MSVC, 2026-12-08): the zig pre-check on the workstation
+had 20 of the 24 running; on the runner nothing was written, for two faults
+the pre-check cannot see.
+
+- **x86, EXE and service EXE: `LNK2001 __shl_entry`.** `/O1` and `/O2`
+  imply `/Gy`: every function is a COMDAT of its own, and the linker's
+  `/OPT:REF` throws away the ones nothing refers to - and nothing refers to
+  an entry. On x64 every function is held by its unwind information, so the
+  same source linked there and passed its checks. The compile is `/Gy-` now
+  and the link says `/INCLUDE`.
+- **The DLL, both architectures: `C2375 DllGetClassObject: redefinition;
+  different linkage`.** MSVC refuses a definition with
+  `__declspec(dllexport)` beside the SDK's declaration of it; MinGW's
+  headers (zig) do not. The four are exported by `shell.def` at the link
+  now, which also gives the names undecorated on x86 whatever the compiler
+  makes of a `__stdcall` one.
+
+MSVC's x64 EXE and service EXE from that run: 3,584 / 4,608 / 4,096 /
+3,584 and 5,120 bytes, two seeds of one kind at most 0.39 and 0.48 alike.
+
 ## Measured
 
-First build, 2026-12-08, zig on the workstation (MSVC's numbers go here once
-its first run has):
+First build, 2026-12-08, zig on the workstation (MSVC's full table goes
+here with the run that ships):
 
 | | s0 | s1 | s2 | s3 | most alike |
 |---|---|---|---|---|---|

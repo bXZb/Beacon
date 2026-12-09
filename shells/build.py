@@ -87,14 +87,21 @@ def build_one(toolchain, zig, arch, kind, seed, work, out):
     if out.exists():
         out.unlink()
     if toolchain == "msvc":
-        cmd = ["cl", "/nologo", "/W3", OPT[seed % 4], "/GS-", "/MT", "/c"] + ["/D" + d for d in defs] \
+        # /Gy-: /O1 and /O2 imply /Gy, and a function nobody calls is a COMDAT
+        # the linker's /OPT:REF throws away - on x86 the entry was one (x64's
+        # every function is held by its unwind information), and the first CI
+        # run could not find it (run 48045501336: LNK2001 __shl_entry). The
+        # /INCLUDE on the link is the same, said to the linker.
+        cmd = ["cl", "/nologo", "/W3", OPT[seed % 4], "/Gy-", "/GS-", "/MT", "/c"] + ["/D" + d for d in defs] \
             + ["/I" + str(work), "/Fo" + str(obj), "/Fa" + str(work / "shell.asm"), str(HERE / "shell.c")]
         r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True, errors="replace")
         if r.returncode != 0 or not obj.exists():
             return "compile failed (msvc):\n%s%s" % (r.stdout[-3000:], r.stderr[-3000:])
-        cmd = ["link", "/NOLOGO", "/SUBSYSTEM:WINDOWS", "/ENTRY:" + (dlmain if dll else entry),
+        symbol = dlmain if dll else entry
+        cmd = ["link", "/NOLOGO", "/SUBSYSTEM:WINDOWS", "/ENTRY:" + symbol, "/INCLUDE:" + symbol,
                "/MACHINE:" + ("X64" if arch == "x64" else "X86"), "/DYNAMICBASE", "/NXCOMPAT", "/Brepro", "/OUT:" + str(out)] \
-            + (["/DLL", "/NOIMPLIB"] if dll else []) + [str(obj)] + LIBS + (["advapi32.lib"] if kind == "svc" else [])
+            + (["/DLL", "/NOIMPLIB", "/DEF:" + str(HERE / "shell.def")] if dll else []) \
+            + [str(obj)] + LIBS + (["advapi32.lib"] if kind == "svc" else [])
     else:
         cmd = [str(zig), "cc", "-target", TARGET[arch], "-c", opt, "-fno-stack-protector",
                "-fno-asynchronous-unwind-tables"] + ["-D" + d for d in defs] + ["-DSHL_ZIG=1", "-Wno-unknown-pragmas"] \

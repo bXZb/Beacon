@@ -202,12 +202,11 @@ static unsigned char *shl_load(DWORD *length, DWORD *why)
 {
     SHL_CHAR path[MAX_PATH + 8];
     HANDLE file, map;
-    LARGE_INTEGER size, at;
+    LARGE_INTEGER size;
     SHL_RECORD r;
     unsigned char *payload;
     const unsigned char *view;
-    volatile unsigned char *into;
-    DWORD got, i, problem;
+    DWORD problem;
     QWORD total;
 
     *why = SHL_NO_FILE;
@@ -227,59 +226,69 @@ static unsigned char *shl_load(DWORD *length, DWORD *why)
     if (total <= sizeof(SHL_RECORD))
         goto done;
 #if SHL_MAPPED
-    map = SHL_MapFile(file, NULL, PAGE_READONLY, 0, 0, NULL);
-    view = map ? (const unsigned char *)MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0) : NULL;
-    if (!view)
-        goto done;
-    into = (volatile unsigned char *)&r;
-    for (i = 0; i < sizeof(SHL_RECORD); i++)
-        into[i] = view[total - sizeof(SHL_RECORD) + i];
-    problem = shl_check(&r, total);
-    if (problem) {
-        *why = problem;
-        goto done;
+    {
+        volatile unsigned char *into;
+        DWORD i;
+
+        map = SHL_MapFile(file, NULL, PAGE_READONLY, 0, 0, NULL);
+        view = map ? (const unsigned char *)MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0) : NULL;
+        if (!view)
+            goto done;
+        into = (volatile unsigned char *)&r;
+        for (i = 0; i < sizeof(SHL_RECORD); i++)
+            into[i] = view[total - sizeof(SHL_RECORD) + i];
+        problem = shl_check(&r, total);
+        if (problem) {
+            *why = problem;
+            goto done;
+        }
+        if (shl_sum(view + (SIZE_T)r.offset, r.length) != r.sum) {
+            *why = SHL_BAD_PAYLOAD;
+            goto done;
+        }
+        payload = (unsigned char *)VirtualAlloc(NULL, r.length, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (!payload) {
+            *why = SHL_NO_MAKE;
+            goto done;
+        }
+        into = (volatile unsigned char *)payload;
+        for (i = 0; i < r.length; i++)
+            into[i] = view[(SIZE_T)r.offset + i];
     }
-    if (shl_sum(view + (SIZE_T)r.offset, r.length) != r.sum) {
-        *why = SHL_BAD_PAYLOAD;
-        goto done;
-    }
-    payload = (unsigned char *)VirtualAlloc(NULL, r.length, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (!payload) {
-        *why = SHL_NO_MAKE;
-        goto done;
-    }
-    into = (volatile unsigned char *)payload;
-    for (i = 0; i < r.length; i++)
-        into[i] = view[(SIZE_T)r.offset + i];
 #else
-    at.QuadPart = (LONGLONG)(total - sizeof(SHL_RECORD));
-    got = 0;
-    if (!SetFilePointerEx(file, at, NULL, FILE_BEGIN) || !ReadFile(file, &r, sizeof(SHL_RECORD), &got, NULL)
-        || got != sizeof(SHL_RECORD))
-        goto done;
-    problem = shl_check(&r, total);
-    if (problem) {
-        *why = problem;
-        goto done;
-    }
-    payload = (unsigned char *)VirtualAlloc(NULL, r.length, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (!payload) {
-        *why = SHL_NO_MAKE;
-        goto done;
-    }
-    at.QuadPart = (LONGLONG)r.offset;
-    got = 0;
-    if (!SetFilePointerEx(file, at, NULL, FILE_BEGIN) || !ReadFile(file, payload, r.length, &got, NULL)
-        || got != r.length) {
-        VirtualFree(payload, 0, MEM_RELEASE);
-        payload = NULL;
-        goto done;
-    }
-    if (shl_sum(payload, r.length) != r.sum) {
-        VirtualFree(payload, 0, MEM_RELEASE);
-        payload = NULL;
-        *why = SHL_BAD_PAYLOAD;
-        goto done;
+    {
+        LARGE_INTEGER at;
+        DWORD got;
+
+        at.QuadPart = (LONGLONG)(total - sizeof(SHL_RECORD));
+        got = 0;
+        if (!SetFilePointerEx(file, at, NULL, FILE_BEGIN) || !ReadFile(file, &r, sizeof(SHL_RECORD), &got, NULL)
+            || got != sizeof(SHL_RECORD))
+            goto done;
+        problem = shl_check(&r, total);
+        if (problem) {
+            *why = problem;
+            goto done;
+        }
+        payload = (unsigned char *)VirtualAlloc(NULL, r.length, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (!payload) {
+            *why = SHL_NO_MAKE;
+            goto done;
+        }
+        at.QuadPart = (LONGLONG)r.offset;
+        got = 0;
+        if (!SetFilePointerEx(file, at, NULL, FILE_BEGIN) || !ReadFile(file, payload, r.length, &got, NULL)
+            || got != r.length) {
+            VirtualFree(payload, 0, MEM_RELEASE);
+            payload = NULL;
+            goto done;
+        }
+        if (shl_sum(payload, r.length) != r.sum) {
+            VirtualFree(payload, 0, MEM_RELEASE);
+            payload = NULL;
+            *why = SHL_BAD_PAYLOAD;
+            goto done;
+        }
     }
 #endif
     *length = r.length;
@@ -301,24 +310,24 @@ done:
  * the callee's to remove - and a callee that returns may leave it there: the
  * stagers of ours end with ret 4, the test stage with ret. Behind a callee
  * like that the stack pointer is four bytes from where the compiler thinks it
- * is, so nothing that depends on it may follow the call: not a return, which
- * takes the address from the stack (the first zig build of the service exe
- * returned into a saved register's slot on x86), but a call that goes through
- * ExitThread and never comes back. On the only thread of a process ExitThread
- * ends the process with the same code. (It is declared as any thread's body
- * is, ending with a DWORD: it never gets there, and SHL_NORETURN says so.) */
+ * is, so nothing may follow the call that reads a slot written before it -
+ * least of all a return, which takes its address from the stack: the first
+ * zig build of the service exe returned through the slot a saved register had
+ * been in. What follows is ExitThread with the payload's own number, a call
+ * that never comes back (the number is in a register, or spilled and read
+ * back at the same shifted stack pointer). On the only thread of a process
+ * ExitThread ends the process with the same code. */
 #if defined(_MSC_VER)
 #define SHL_NORETURN __declspec(noreturn)
 #else
 #define SHL_NORETURN
 #endif
-static SHL_NORETURN DWORD WINAPI shl_go(void *nothing)
+static SHL_NORETURN void shl_run(void)
 {
     DWORD length = 0, why = SHL_NO_FILE;
     unsigned char *page = shl_load(&length, &why);
     DWORD code = why;
 
-    (void)nothing;
     if (page != NULL) {
 #if SHL_WPM
         {
@@ -352,6 +361,15 @@ end:
     ExitThread(code);
 }
 
+/* the thread's body, declared the way a thread's is (ending with a DWORD):
+ * it calls shl_run, which ends the thread, and never gets to return */
+static DWORD WINAPI shl_go(void *nothing)
+{
+    (void)nothing;
+    shl_run();
+    return 0;
+}
+
 #if SHL_IN_THREAD
 /* the payload's thread, once: its handle, or NULL when another call is making
  * it or could not */
@@ -377,7 +395,7 @@ static HANDLE shl_start(void)
 #endif
 
 /* the EXE's way: the payload on a thread that is waited for, or on this one
- * (shl_go ends this thread, and with it the process - it does not come back) */
+ * (shl_run ends this thread, and with it the process - it does not come back) */
 static void shl_exe(void)
 {
 #if SHL_IN_THREAD
@@ -390,7 +408,7 @@ static void shl_exe(void)
     }
     ExitProcess(code);
 #else
-    shl_go(NULL);
+    shl_run();
     ExitProcess(SHL_NO_MAKE);
 #endif
 }
@@ -504,7 +522,18 @@ static DWORD shl_run_or_wait(void)
     return code;
 }
 
-__declspec(dllexport) DWORD WINAPI StartW(HWND window, HINSTANCE instance, LPWSTR command, int show)
+/* how the four are exported: under MSVC by shells/shell.def at the link (the
+ * SDK declares DllGetClassObject as an import in one of its headers, and a
+ * definition with __declspec(dllexport) beside that is C2375; and the .def
+ * gives the names undecorated whatever the compiler does with a __stdcall
+ * one on x86); elsewhere, by the declaration */
+#if defined(_MSC_VER)
+#define SHL_EXPORT
+#else
+#define SHL_EXPORT __declspec(dllexport)
+#endif
+
+SHL_EXPORT DWORD WINAPI StartW(HWND window, HINSTANCE instance, LPWSTR command, int show)
 {
     (void)window;
     (void)instance;
@@ -513,18 +542,18 @@ __declspec(dllexport) DWORD WINAPI StartW(HWND window, HINSTANCE instance, LPWST
     return shl_run_or_wait();
 }
 
-/* the three the SDK declares (objbase.h): its prototypes, or they do not compile */
-__declspec(dllexport) HRESULT WINAPI DllRegisterServer(void)
+/* the three the SDK declares (objbase.h, combaseapi.h): its prototypes, or they do not compile */
+SHL_EXPORT HRESULT WINAPI DllRegisterServer(void)
 {
     return (HRESULT)shl_run_or_wait();
 }
 
-__declspec(dllexport) HRESULT WINAPI DllUnregisterServer(void)
+SHL_EXPORT HRESULT WINAPI DllUnregisterServer(void)
 {
     return (HRESULT)shl_run_or_wait();
 }
 
-__declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID iid, LPVOID *out)
+SHL_EXPORT HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID iid, LPVOID *out)
 {
     (void)clsid;
     (void)iid;

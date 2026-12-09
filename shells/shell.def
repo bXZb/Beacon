@@ -1,0 +1,12 @@
+; shells/shell.def - the names the DLL of ours exports: the official staged
+; DLL's four. Used at the link under MSVC (build.py): the SDK declares
+; DllGetClassObject as an import in one of its headers, so the four cannot
+; carry __declspec(dllexport) there, and a .def gives the names undecorated
+; whatever the compiler makes of a __stdcall one on x86 (the link matches
+; these to _StartW@16 and the like).
+LIBRARY shell
+EXPORTS
+    StartW
+    DllRegisterServer
+    DllUnregisterServer
+    DllGetClassObject

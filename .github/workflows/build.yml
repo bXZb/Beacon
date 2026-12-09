@@ -477,7 +477,8 @@ jobs:
           }
 
       # into the same artifact as above (uploads of one job merge), and before
-      # the self-test for the same reason as the stagers
+      # the self-test for the same reason as the stagers: when the test is
+      # red, the assembly listings (cl /Fa) are what the fault is read in
       - name: Upload shells
         uses: actions/upload-artifact@v4
         with:
@@ -485,6 +486,7 @@ jobs:
           path: |
             udrl\_build\shells\*.bin
             udrl\_build\shells\manifest.txt
+            udrl\_build\shells\_work\*\shell.asm
 
       # Every shell is run for real: each one with the stagers' self-test stage
       # behind it (three sizes), the DLL through shlhost.exe (host.c - rundll32
