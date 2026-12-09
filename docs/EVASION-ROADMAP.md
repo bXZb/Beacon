@@ -1565,4 +1565,100 @@ HTA 还是落盘再运行。变的是文字：每次导出一个种子，标识�
   场干净。`jar_provenance` 重数：123 = 69 / 17 / 37，不变（它只数二进制）。
 
 **待用户定**：HTA-exe 要不要换成二进制安全的落盘写法（ADODB.Stream 一类）；
-`netbios.bin`、`reverse*.bin`、我方自己的 staged EXE / DLL 小壳（见 17 和 17.2）。
+`netbios.bin`、`reverse*.bin`（我方自己的 staged EXE / DLL 小壳已在第 19 节做完）。
+
+## 19. 自研 staged EXE / 服务 EXE / DLL 小壳（2026-12-08–09，raw-first 批次 B）
+
+beacon 一个字节没动（还是 `5765fd3`）；beacon 仓多了 `shells/`，团队服务器（TS）多了 `shells/`
+包和 `resources/shells/`。
+
+**由来**：staged 的 EXE / 服务 EXE / DLL 一直由官方六个小壳装（`artifact32.exe`、
+`artifact64.exe`、`artifact32svc.exe`、`artifact64svc.exe`、`artifact32.dll`、
+`artifact64.x64.dll`）。它们的载荷位只有 1,036 字节，官方 stager（780–909 字节）装得下，
+我方 stager（1.5–2.1 KB）装不下——第 4 步起每次都自动换成同一个程序的官方大壳，文件约
+320 KB，这条路上交付的还是官方的字节。用户的话：“自研 staged EXE/DLL 小壳 解掉 1,036 的墙
+和 320 KB 的文件”。
+
+**做法**（契约、三种入口、错误码在 `shells/README.md`；TS 侧在 TS 仓账本“批次 B”一节）：
+
+- 一份 `shell.c` 出 **24 个壳**：EXE / 服务 EXE / DLL × x86 / x64 × 四个种子。带真实导入表
+  （kernel32，服务壳加 advapi32），入口是自己的，不跑 CRT；每个 3.5–6 KB，MSVC 链接。
+- 文件由 TS 拼，壳不改自己的映像：`[链接后的映像] [垫 0–63] [stager 编码] [垫 0–63]
+  [28 字节尾记录]`。尾记录是变体的 magic、版本、种类、载荷长度、codec 的 key、载荷偏移、
+  编码后字节的和。壳打开自己的文件、从文件尾向前找记录、核对、校验和不对就不跑
+  （`0xE016`）、解码、改可执行、从第 0 字节起线程——和每个启动器调 stager 的约定一样。
+  载荷上限 16 MB（只作 sanity）。
+- 种子是四个不同的程序，不是一个程序换常量：codec（单字节异或 / 四字节异或 / 加法 / 旋转
+  异或）、读文件（`ReadFile` / 映射）、API 的 A / W、载荷页的保护方式、线程、`/O1` / `/O2`。
+  第一版差异全挂在种子的同一位，两两相似度 0.96–0.98；摊开以后 MSVC 实测最相似 ≤ 0.57
+  （`build.py` 的上限 0.75，不过即红）。
+- 服务 EXE：被服务管理器启动 → 报 START_PENDING、把载荷交给一个挂起创建的同位数
+  `rundll32.exe`、报 STOPPED；直接运行 = 普通 EXE。DLL：官方那四个导出名，`DllMain` 在
+  进程附着时也起载荷。
+- CI（`build.yml` 两条 `udrl` 腿）：构建 24 个、检查不过即红、`selftest.py` 每种架构 123 例
+  （三种大小的载荷、改一个字节、DLL 的四个入口、记录后面压着签名大小的字节、九个反例
+  各自以壳自己的错误码退出）。
+
+**实测**（CI run 48247401697，2026-12-09，MSVC 14.44；24 个合计 108,544 字节）：
+
+| | s0 | s1 | s2 | s3 | 最相似 |
+|---|---|---|---|---|---|
+| exe.x64 | 4,096 | 4,608 | 4,608 | 3,584 | 0.39 |
+| svc.x64 | 5,120 | 6,144 | 5,632 | 5,120 | 0.47 |
+| dll.x64 | 4,608 | 5,120 | 4,608 | 4,608 | 0.41 |
+| exe.x86 | 3,584 | 4,096 | 4,096 | 3,584 | 0.49 |
+| svc.x86 | 4,096 | 5,120 | 5,120 | 4,608 | 0.57 |
+| dll.x86 | 4,096 | 4,096 | 4,096 | 4,096 | 0.56 |
+
+CI 自测每种架构 123 例。带一个我方 stager 的文件 **5,327–8,280 字节**（24 个导出实测；
+原 320 KB）。
+
+**签名（第五轮之后加的）**：`Windows Stager Payload` 对话框有 Sign 选项，团队服务器用
+jsign 签名，签名块追加在文件末尾。第一版壳只读文件最后 28 字节——签过名的文件以
+`0xE011` 拒绝运行（`_re/shl_signcheck.py`：自签证书、四个变体，全红）。对照实验：只签
+映像、载荷接在签名后面，壳能跑但 Windows 报 NotSigned（签名后面不能再有数据）。所以只有
+一种布局同时成立：**签名在最后、记录在签名前面**。壳改成从文件尾向前 64 KB 找自己的记录
+（`shl_find`），文件格式和 TS 的写法不变；自测每个壳加三例（后面压着 7,296 字节 / 40 KB /
+别的变体的假记录）、三个壳加两个反例。第六轮的壳上同一实验 4/4 通过。
+
+**踩的坑**（全文在记忆的坑账本 #205–#219）：六轮 CI 才全绿——`C2375`（`dllexport` 的
+`DllGetClassObject` 撞 SDK 声明 → `.def` 导出）、x86 的 `/ENTRY:` 会被加下划线（误诊两次，
+往上叠了 `/Gy-` 和 `/INCLUDE:`）、同一个 job 里同名上传第二次是 409、x86 上被调方清栈
+（壳自己一次、自测的加载器一次）。TS 侧三处，都是复查时读出来的、活测碰不到：trial 许可
+那条分支把 68 字节的 EICAR 串当垫片传进去（上限 64）；`HTMLAPP_EXE` 钩子的第二个参数（`$2`）
+被我从官方的“落盘文件名”改成了架构（已改回；对着官方 4.9.1 jar 的字节码核过，官方传的
+就是文件名）；签名后的文件不认（上面）。活测脚本自己两个：
+把“探针里服务壳留下一个 rundll32”写成了必须成立（真 beacon 的 `exit` 走 `ExitProcess`，
+把它带走了）、`sc query` 的输出被截到 160 字符。
+
+**限制（实测过，或明确没验）**：
+
+- psexec 不在内（`TaskBeacon.java:1774-1775`，stageless DLL + 官方大服务壳）；stageless 的
+  EXE / DLL / 服务 EXE 另做，那两个菜单项继续藏。六个官方**大**壳还在 jar 里，留给它们。
+- DLL 入口的返回值经系统加载器看不到：rundll32 恒以 0 退出；regsvr32 把返回值当 HRESULT，
+  最高位是 0 就退出 0（壳的 `0xE011` / `0xE016` 都是）。要看返回值只能用自带加载器
+  （CI 自测的 `shlhost.exe`）。x86 上另外三个导出名让它们各自的调用方调（regsvr32）。
+- 服务壳交接留下的 rundll32 靠 beacon 的 `exit` 带走（`safe_exit` 按 profile 的 `exit_func`，
+  默认 `ExitProcess`）；`set exit_func ExitThread` 时它会留着——没拿 beacon 实测过。
+- 签名只量了团队服务器自己的签名库（jsign，单证书、不带时间戳，7,296 字节）；signtool 和带
+  时间戳的签名没量，64 KB 以内的都认。
+- 没验的：`Windows Stager Payload` 对话框没开 GUI 看（和测试台动词同一条 `patchArtifact`
+  路）；“DLL 只被加载、不调入品”没有单独的活测（CI 自测每次 `LoadLibrary` 都经过
+  `DllMain`）；MSF 的 `reverse*.bin` 放进我方壳没跑过。
+
+**验证**（TS `39a1994` + `371d5e0`，已推 Gitea；jar 32,845,980 字节；同一个 jar，链 12-09
+18:42–19:37）：
+
+- TS 单测 190/190；`jar_check` sleeve 17/17、stagers 34/34、shells 24/24；jar 里的官方小壳
+  0 个；`jar_provenance` **141 = 63 同官方 / 17 我方构建 / 61 只有我方**（原 123 = 69 / 17 / 37）。
+- `_re/shells_live.py sl2` **99 / 99**：24 个导出全部上线（`pwd` 3.0–3.5 秒，`exit` 后进程
+  结束）；服务管理器启动 x64 / x86（STOPPED、退出码 0，交接的 rundll32 在 `exit` 后约 5.5 秒
+  消失）；regsvr32 四例；签过名的三个导出上线、Windows 认签名；八个反例没有会话；崩溃事件 0。
+- `_re/stager_live.py st2` **25 / 25**（对话框同一条路的 staged EXE / DLL 5,307–6,636 字节）；
+  `launchers_live l5j` **29 / 29**；`verify_14 28`：c28 **49/0**、r28 **47/0**、f28 **13 PASS**，
+  g 组 **80 passed / 0 failed**（重跑的，见下）；`rf1_live s4z` **7/7**；`rf1_x86 s51` **8/8**；
+  `gen_payloads_test gp10` **43/43 解回**；`bindpipe_live bp9` **17/17**。
+- g 组为什么重跑：`_re/sleeve_regress.py` 等 staged exe“大于 10,000 字节”——大壳 320 KB
+  时代的写死阈值，我方壳的 x86 staged exe 只有约 5.3 KB，等了 60 秒超时，后面四组没跑。
+  阈值改掉之后同一个 jar 上单独重跑。同类还有 `tsboot_run/doh_live.py` 和
+  `ci_all_sleeves.py`（改了没跑，原因在 TS 账本那一节）。

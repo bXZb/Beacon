@@ -235,28 +235,44 @@ leg stopped at the `/INCLUDE`.
 The fifth run (48239428392, 2026-12-09, 68c33f7) was green whole: eleven of
 eleven jobs, twelve shells built on each leg, 81 of 81 in the self-test on
 each. It is what shipped first.
-- **After it, from the workstation: a signed file did not run.** The shell
-  read the last 28 bytes of its file and nothing else, and the Windows Stager
-  Payload dialog has a Sign option - the team server's signer (jsign) puts the
-  signature at the end of the file. Four shells, a self-signed certificate:
-  0xE011 on each (The file, Signing). The record is looked for from the end
-  backwards now, and the self-test has the cases (three for each shell, two
-  negatives for three).
+
+**After it, from the workstation: a signed file did not run.** The shell
+read the last 28 bytes of its file and nothing else, and the Windows Stager
+Payload dialog has a Sign option - the team server's signer (jsign) puts the
+signature at the end of the file. Four shells, a self-signed certificate:
+0xE011 on each (The file, Signing). The record is looked for from the end
+backwards now, and the self-test has the cases (three for each shell, two
+negatives for three). The sixth run (48247401697, 6b0586d) is green whole
+with them: eleven of eleven, 123 of 123 on each leg.
 
 ## Measured
 
-The shells that look for their record from the end, zig on the workstation
-(2026-12-09, the pre-check; the x86 DLL is not linked under zig): exe.x64
-4,608 / 5,120 / 4,608 / 4,608 (most alike 0.32), svc.x64 5,632 / 6,656 /
-6,144 / 5,632 (0.57), dll.x64 5,120 x 4 (0.47), exe.x86 4,608 / 5,120 /
-5,120 / 4,096 (0.47), svc.x86 6,144 / 6,656 / 6,144 / 5,632 (0.53); self-test
-123 of 123 on x64, 74 of 74 on x86. MSVC's table of the run that ships goes
-here with the run.
+What ships - the sixth CI run (48247401697, 2026-12-09, 6b0586d: the shells
+that look for their record from the end), MSVC 14.44 on GitHub's runner. The
+twenty-four are 108,544 bytes together, 3.5-6 KB a file, where the large
+template each of them takes the place of is 310 KB:
 
-Before that change - the fifth CI run (2026-12-09), MSVC 14.44 on GitHub's
-runner, the record in the last 28 bytes. The twenty-four are 103,936 bytes
-together, 3.5-5 KB a file, where the large template each of them takes the
-place of is 310 KB:
+| | s0 | s1 | s2 | s3 | most alike |
+|---|---|---|---|---|---|
+| exe.x64 | 4,096 | 4,608 | 4,608 | 3,584 | 0.39 |
+| svc.x64 | 5,120 | 6,144 | 5,632 | 5,120 | 0.47 |
+| dll.x64 | 4,608 | 5,120 | 4,608 | 4,608 | 0.41 |
+| exe.x86 | 3,584 | 4,096 | 4,096 | 3,584 | 0.49 |
+| svc.x86 | 4,096 | 5,120 | 5,120 | 4,608 | 0.57 |
+| dll.x86 | 4,096 | 4,096 | 4,096 | 4,096 | 0.56 |
+
+Self-test on the same: x64 123 of 123, x86 123 of 123. A file with a stager of
+ours (1.5-2.1 KB) behind it is 5.3-8 KB; signed, 7 KB more.
+
+The same build under zig on the workstation (the pre-check; the x86 DLL is
+not linked under zig) gave exe.x64 4,608 / 5,120 / 4,608 / 4,608 (most alike
+0.32), svc.x64 5,632 / 6,656 / 6,144 / 5,632 (0.57), dll.x64 5,120 x 4
+(0.47), exe.x86 4,608 / 5,120 / 5,120 / 4,096 (0.47), svc.x86 6,144 / 6,656 /
+6,144 / 5,632 (0.53).
+
+Before that change - the fifth CI run (48239428392, 2026-12-09, 68c33f7), the
+record in the last 28 bytes. The twenty-four are 103,936 bytes together,
+3.5-5 KB a file:
 
 | | s0 | s1 | s2 | s3 | most alike |
 |---|---|---|---|---|---|
