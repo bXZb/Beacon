@@ -74,8 +74,14 @@ static LONG WINAPI test_veh(PEXCEPTION_POINTERS ep) {
 	static const char hex[] = "0123456789ABCDEF";
 	unsigned code = (unsigned)ep->ExceptionRecord->ExceptionCode;
 	unsigned long long fault = (unsigned long long)ep->ExceptionRecord->ExceptionInformation[1];
+	/* the register names are the architecture's own (the suite can be built for x86 too) */
+#if defined(_M_X64) || defined(__x86_64__)
 	unsigned long long rip = (unsigned long long)ep->ContextRecord->Rip;
 	unsigned long long rsp = (unsigned long long)ep->ContextRecord->Rsp;
+#else
+	unsigned long long rip = (unsigned long long)ep->ContextRecord->Eip;
+	unsigned long long rsp = (unsigned long long)ep->ContextRecord->Esp;
+#endif
 	int n = 0, i;
 	const char * pre = "[veh] code=";
 	for (i = 0; pre[i]; i++) buf[n++] = pre[i];

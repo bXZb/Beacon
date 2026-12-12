@@ -17,11 +17,18 @@
 static LONG WINAPI gate_veh(PEXCEPTION_POINTERS ep)
 {
 	if (ep->ExceptionRecord->ExceptionCode == 0xC0000005) {
+		/* the register names are the architecture's own (the suite can be built for x86 too) */
+#if defined(_M_X64) || defined(__x86_64__)
+		void * rip = (void *)ep->ContextRecord->Rip;
+		void * rsp = (void *)ep->ContextRecord->Rsp;
+#else
+		void * rip = (void *)ep->ContextRecord->Eip;
+		void * rsp = (void *)ep->ContextRecord->Esp;
+#endif
 		printf("  [veh] AV code=%p fault=%p rip=%p rsp=%p\n",
 		       (void *)(size_t)ep->ExceptionRecord->ExceptionCode,
 		       (void *)ep->ExceptionRecord->ExceptionInformation[1],
-		       (void *)ep->ContextRecord->Rip,
-		       (void *)ep->ContextRecord->Rsp);
+		       rip, rsp);
 		fflush(stdout);
 	}
 	return EXCEPTION_CONTINUE_SEARCH;

@@ -11,17 +11,25 @@
  * "relocation truncated to fit" and the Beacon fell back to its built-in
  * engine. cl does not emit the negative form, so the packed object is
  * written here by hand in both encodings - and both have to patch the
- * instruction to the same bytes.
+ * instruction to the same bytes. Those two are x64 only: the record types
+ * and the instruction encoding are its own.
  *
- * x64 only: the record types and the instruction encoding are its own. */
+ * The direct-call thunk of a dynamic import (the last one) runs on either
+ * architecture. A bare CRT call (E8 to memset) is an import the team server
+ * names msvcrt!memset, and the loader sends the call through a thunk of its
+ * own behind .rdata. That thunk was written with x64 bytes (jmp qword ptr
+ * [rip+0]) whatever the build - on x86 the same bytes are jmp dword ptr
+ * [0], and a session died on the first such call (nothing reached it while
+ * the team server refused every x86 object that had one). The object is
+ * written by hand for whichever architecture built this test, and the thunk
+ * is called through. */
 #include "test_harness.h"
 #include <Windows.h>
+#include <stdio.h>
 #include <string.h>
 #include "beacon.h"
 #include "datastore.h"
 #include "settings_blob.h"
-
-#if defined(_M_X64) || defined(__x86_64__)
 
 /* the loader's wire form:
  *   [bssSize][len+code][len+rdata][len+data][len+xdata][len+pdata][len+relocs]
@@ -46,6 +54,20 @@ static void put_bytes(PACKED_OBJECT * o, const void * data, int len) {
 	o->length += len;
 }
 
+/* a length-prefixed string the way the loader reads it (data_string_asciiz):
+ * big-endian length with the NUL counted, then the bytes - written straight
+ * into the relocation records, where it has no section of its own */
+static int put_wire_str(unsigned char * dst, const char * s) {
+	int len = (int)strlen(s) + 1;
+
+	dst[0] = (unsigned char)((len >> 24) & 0xFF);
+	dst[1] = (unsigned char)((len >> 16) & 0xFF);
+	dst[2] = (unsigned char)((len >> 8) & 0xFF);
+	dst[3] = (unsigned char)(len & 0xFF);
+	memcpy(dst + 4, s, len);
+	return 4 + len;
+}
+
 /* what src/boff.cpp reads off the wire as OBJ_RELOC: 16 bytes, native */
 #pragma pack(push, 1)
 struct WIRE_RELOC {
@@ -59,9 +81,45 @@ struct WIRE_RELOC {
 
 /* src/boff.cpp's numbers */
 #define X_SYMBOL_TEXT       1026
+#define X_SYMBOL_DYNAMICF   1027
 #define X_SYMBOL_END        1028
 #define X_SYMBOL_PDATA      1030
 #define X_SYMBOL_BSS        1031
+
+#define RDATA_LEN 8
+#define DATA_LEN  4
+#define PDATA_LEN 12
+#define BSS_LEN   32
+
+static RESIDENT_OBJECT load_object(const PACKED_OBJECT * o) {
+	RESIDENT_OBJECT obj;
+
+	/* every profile setting at zero: VirtualAlloc, no block reuse, the default permissions */
+	settings_bake_empty();
+	memset(&obj, 0, sizeof(obj));
+	g_test_post_error = 0;
+	if (!command_inline_execute_object_parsed((char *)o->bytes, o->length, 0, (char *)&obj, (int)sizeof(obj), 3)) {
+		/* say what the loader posted, if it posted anything: 0x4c an import it
+		 * could not resolve, 0x4d a relocation that does not fit, 0x4e no slot
+		 * or thunk for an import */
+		char msg[96];
+		snprintf(msg, sizeof(msg), "CHECK failed: the load returned FALSE (post_error=%#x)", g_test_post_error);
+		throw TestFailure(std::string(msg) + "  [" __FILE__ "]");
+	}
+	CHECK(g_test_post_error != 0x4d);
+	CHECK(obj.entry == (void *)obj.base);
+	CHECK(obj.total > 0);
+	return obj;
+}
+
+static int dword_at(const RESIDENT_OBJECT * obj, int off) {
+	int v;
+	memcpy(&v, obj->base + off, 4);
+	return v;
+}
+
+#if defined(_M_X64) || defined(__x86_64__)
+
 #define X_RELOC64_ADDR32NB  3
 #define X_RELOC64_REL32     4
 #define X_RELOC64_REL32_1   5
@@ -80,10 +138,6 @@ static const unsigned char TEXT[24] = {
 	0xC7, 0x05, 0, 0, 0, 0, 0x78, 0x56, 0x00, 0x00,
 	0xC3
 };
-#define RDATA_LEN 8
-#define DATA_LEN  4
-#define PDATA_LEN 12
-#define BSS_LEN   32
 
 /* where the loader puts the parts of this object (its layout: .data starts
  * on the page after .rdata and the 256-byte thunk area, .bss on the page
@@ -150,25 +204,13 @@ static int build(PACKED_OBJECT * o, int msvc_form) {
 
 static RESIDENT_OBJECT load(int msvc_form) {
 	PACKED_OBJECT o;
-	RESIDENT_OBJECT obj;
 	int n = build(&o, msvc_form);
+	RESIDENT_OBJECT obj = load_object(&o);
+	(void)n;
 
-	/* every profile setting at zero: VirtualAlloc, no block reuse, the default permissions */
-	settings_bake_empty();
-	memset(&obj, 0, sizeof(obj));
-	g_test_post_error = 0;
-	CHECK(command_inline_execute_object_parsed((char *)o.bytes, n, 0, (char *)&obj, (int)sizeof(obj), 3));
-	CHECK(g_test_post_error != 0x4d);
-	CHECK(obj.entry == (void *)obj.base);
 	CHECK(obj.text == (int)sizeof(TEXT));
 	CHECK(obj.total == TOTAL);
 	return obj;
-}
-
-static int dword_at(const RESIDENT_OBJECT * obj, int off) {
-	int v;
-	memcpy(&v, obj->base + off, 4);
-	return v;
 }
 
 TEST(loader_takes_negative_rel32_addends) {
@@ -199,3 +241,94 @@ TEST(loader_rel32_types_patch_the_same_bytes) {
 }
 
 #endif
+
+/* ---- the direct-call thunk, on whichever architecture built this ---- */
+
+/* the relative relocation type of this build: REL32_0 on x64, REL32 on x86 */
+#if defined(_M_X64) || defined(__x86_64__)
+#define X_RELOC_REL32_HERE 4
+#else
+#define X_RELOC_REL32_HERE 20
+#endif
+
+/* .text, 6 bytes: call rel32 (the displacement field at +1), ret */
+static const unsigned char TEXT_CALL[6] = { 0xE8, 0, 0, 0, 0, 0xC3 };
+
+TEST(loader_direct_call_thunk_jumps_to_the_function) {
+	PACKED_OBJECT o;
+	RESIDENT_OBJECT obj;
+	WIRE_RELOC rec[2];
+	unsigned char rel[128];
+	int n;
+	unsigned char pdata[PDATA_LEN];
+	unsigned char * thunk;
+	HMODULE msvcrt;
+	void * want;
+	const int thunk_off = (int)sizeof(TEXT_CALL) + RDATA_LEN;
+
+	/* one import called directly: the record carries the relative type at the
+	 * call's displacement field, and the two strings follow it - all of it is
+	 * one relocation blob (the first form of this object gave the strings and
+	 * the end record length prefixes of their own: the loader read 16 bytes of
+	 * records and "msvcrt" came out empty) */
+	memset(&o, 0, sizeof(o));
+	o.length = 0;
+	put_int(&o, BSS_LEN);
+	put_bytes(&o, TEXT_CALL, (int)sizeof(TEXT_CALL));
+	put_bytes(&o, "RDATAR00", RDATA_LEN);
+	put_bytes(&o, "DATA", DATA_LEN);
+	put_bytes(&o, "", 0);
+	memset(pdata, 0, sizeof(pdata));
+	put_bytes(&o, pdata, PDATA_LEN);
+
+	memset(rec, 0, sizeof(rec));
+	rec[0].section = X_SYMBOL_TEXT;
+	rec[0].type    = X_RELOC_REL32_HERE;
+	rec[0].symbol  = X_SYMBOL_DYNAMICF;
+	rec[0].offset  = 1;
+	rec[1].symbol  = X_SYMBOL_END;
+	memset(rel, 0, sizeof(rel));
+	n = 0;
+	memcpy(rel + n, &rec[0], sizeof(rec[0]));
+	n += (int)sizeof(rec[0]);
+	n += put_wire_str(rel + n, "msvcrt");
+	n += put_wire_str(rel + n, "memset");
+	memcpy(rel + n, &rec[1], sizeof(rec[1]));
+	n += (int)sizeof(rec[1]);
+	put_bytes(&o, rel, n);
+
+	obj = load_object(&o);
+	CHECK(obj.text == (int)sizeof(TEXT_CALL));
+
+	/* the call goes to the thunk behind .rdata */
+	CHECK(dword_at(&obj, 1) == thunk_off - 5);
+
+	/* the thunk is the jump to msvcrt!memset in this build's own encoding */
+	msvcrt = LoadLibraryA("msvcrt");
+	CHECK(msvcrt != NULL);
+	want = (void *)GetProcAddress(msvcrt, "memset");
+	CHECK(want != NULL);
+	thunk = (unsigned char *)(obj.base + thunk_off);
+	CHECK(thunk[0] == 0xFF && thunk[1] == 0x25);
+#if defined(_M_X64) || defined(__x86_64__)
+	/* jmp qword ptr [rip+0]: nothing between, then the address */
+	CHECK(thunk[2] == 0 && thunk[3] == 0 && thunk[4] == 0 && thunk[5] == 0);
+	CHECK(memcmp(thunk + 6, &want, sizeof(void *)) == 0);
+#else
+	{
+		/* jmp dword ptr [imm32]: the imm32 is the thunk's own address + 6, where the pointer is */
+		DWORD self = (DWORD)(ULONG_PTR)(thunk + 6);
+		CHECK(memcmp(thunk + 2, &self, 4) == 0);
+		CHECK(memcmp(thunk + 6, &want, sizeof(void *)) == 0);
+	}
+#endif
+
+	/* and called through, it is memset */
+	{
+		typedef void * (*memset_fn)(void *, int, size_t);
+		char buf[20];
+		memset(buf, 0, sizeof(buf));
+		CHECK(((memset_fn)(void *)thunk)(buf + 1, 0x41, 16) == buf + 1);
+		CHECK(buf[0] == 0 && buf[1] == 0x41 && buf[16] == 0x41 && buf[17] == 0);
+	}
+}

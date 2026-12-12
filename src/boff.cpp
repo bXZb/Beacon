@@ -848,14 +848,29 @@ static void * direct_thunk(char * dst, SIZE_T thunk_off, void * fn, void ** tabl
 	}
 	if (*used >= BOF_THUNK_MAX)
 		return NULL;
-	i = (*used)++;
-	t = (unsigned char *)(dst + thunk_off + (SIZE_T)i * BOF_THUNK_SIZE);
-	t[0] = 0xFF;                                /* jmp */
-	t[1] = 0x25;                                /* qword ptr [rip+0] */
-	t[2] = 0; t[3] = 0; t[4] = 0; t[5] = 0;
-	memcpy(t + 6, &fn, sizeof(void *));
-	table[i] = fn;
-	return t;
+		i = (*used)++;
+		t = (unsigned char *)(dst + thunk_off + (SIZE_T)i * BOF_THUNK_SIZE);
+#if defined _M_X64
+		t[0] = 0xFF;                                /* jmp */
+		t[1] = 0x25;                                /* qword ptr [rip+0] */
+		t[2] = 0; t[3] = 0; t[4] = 0; t[5] = 0;
+		memcpy(t + 6, &fn, sizeof(void *));
+#else
+		/* x86 has no RIP-relative operand: jmp dword ptr [imm32], the imm32
+		 * being the absolute address of the pointer that follows. The x64
+		 * bytes were written here whatever the build (a jump through address
+		 * 0). Nothing reached them until 2026-12-12: the team server refused
+		 * every x86 object with a bare CRT call ("Unknown symbol
+		 * '_memset'"), and the other dynamic imports come in as pointers. */
+		DWORD at;
+		t[0] = 0xFF;                                /* jmp */
+		t[1] = 0x25;                                /* dword ptr [imm32] */
+		at = (DWORD)(ULONG_PTR)(t + 6);
+		memcpy(t + 2, &at, 4);
+		memcpy(t + 6, &fn, sizeof(void *));
+#endif
+		table[i] = fn;
+		return t;
 }
 
 BOOL command_inline_execute_object_parsed(char * objblob, int objlen, DWORD entry, char * args, int alen, int conv) {
