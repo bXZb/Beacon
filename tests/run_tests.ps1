@@ -32,6 +32,11 @@ $sources = @(
     'tests/test_bofpe_names.cpp',
     'tests/test_lit.cpp',
     'tests/test_selfimage.cpp',
+    # 2026-12-12: the BOF loader itself - test_boff_loader.cpp loads a packed
+    # object with negative relocation addends (the form GCC and clang emit);
+    # test_boff_stubs.cpp answers what src/boff.cpp needs from the rest of the beacon
+    'tests/test_boff_loader.cpp',
+    'tests/test_boff_stubs.cpp',
     'src/parse.cpp',
     'src/bformat.cpp',
     'src/settings.cpp',
@@ -44,7 +49,8 @@ $sources = @(
     'src/security.cpp',
     'src/crypto.cpp',
     'src/miniprintf.cpp',
-    'src/sleepmask_bofwin.cpp'
+    'src/sleepmask_bofwin.cpp',
+    'src/boff.cpp'
 )
 
 Push-Location $root

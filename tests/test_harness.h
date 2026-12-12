@@ -31,3 +31,7 @@ int run_all_tests();
 			throw TestFailure(std::string("CHECK failed: ") + #cond +      \
 				"  [" __FILE__ "]");                                       \
 	} while (0)
+
+/* the last error code anything in the link posted through post_error* (the
+ * stubs live in tests/test_datastore.cpp) */
+extern int g_test_post_error;

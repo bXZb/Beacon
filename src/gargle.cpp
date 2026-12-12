@@ -178,22 +178,33 @@ void GargleSleep(DWORD time) {
 	}
 	if (g_sm410_state == 1) {
 		FUNCTION_CALL fc;
-		memset(&fc, 0, sizeof(fc));
-		fc.functionPtr = (void *)Sleep;
-		fc.function    = -1; /* not one of the proxied APIs: the sleep itself */
-		fc.numOfArgs   = 1;
-		fc.args[0]     = (unsigned long long)time;
-		fc.bMask       = TRUE;
-		/* the same road as every gated call: the re-entrancy guard (loading
-		 * the object makes gated calls) and the bMask rules (an interactive
-		 * Beacon sleeps in the clear) */
-		gate_set_executor(sm410_gate);
-		gate_dispatch(&fc);
-		if (g_sm410_state == 1)
+		/* Load the object before this call goes under its name. It used to
+		 * load from inside the executor (sm410_gate): a failed load returned
+		 * FALSE to a Sleep already in dispatch, the gate ran that Sleep once
+		 * through its built-in executors (in the clear - the plain slot) and
+		 * this function then ran gen3_sleep on top of it: one sleep, twice.
+		 * Loading here is the road of any other BOF load - the executor is
+		 * not ours yet, so the loader's own gated calls go where they went
+		 * before this call. A load that fails leaves state 2: the built-in
+		 * engines take this sleep and every one after it. */
+		if (g_sm410_obj.entry == NULL && !sm410_load()) {
+			g_sm410_state = 2;
+			KD("sm410: fell back", 0);
+		}
+		else {
+			memset(&fc, 0, sizeof(fc));
+			fc.functionPtr = (void *)Sleep;
+			fc.function    = -1; /* not one of the proxied APIs: the sleep itself */
+			fc.numOfArgs   = 1;
+			fc.args[0]     = (unsigned long long)time;
+			fc.bMask       = TRUE;
+			/* the same road as every gated call: the re-entrancy guard (the
+			 * object's own Win32 calls) and the bMask rules (an interactive
+			 * Beacon sleeps in the clear) */
+			gate_set_executor(sm410_gate);
+			gate_dispatch(&fc);
 			return;
-		/* the object failed to load: the executor is gone (sm410_gate), the
-		 * built-in engines take over */
-		KD("sm410: fell back", 0);
+		}
 	}
 
 	/* Phase 1: self-contained Gen3 window (RC4 + callstack spoof) first;

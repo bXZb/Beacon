@@ -480,16 +480,19 @@ BOOL process_reloc(OBJ_RELOC * reloc, char * execsrc, char * execdst, char * sym
 	else if (reloc->type == RELOC64_ADDR32NB) {
 		/* IMAGE_REL_AMD64_ADDR32NB: 32-bit RVA from the BOF mapping base.
 		 * sleepmask.x64.o uses this only in .pdata (RUNTIME_FUNCTION). */
-		DWORD addend, rva;
-		UINT64 target, basev;
+		/* the addend is signed (two's complement of its 4-byte field) */
+		INT32 addend;
+		DWORD rva;
+		INT64 target;
+		UINT64 basev;
 		if (imgbase == NULL) {
 			post_error_d(0x4f, reloc->type);
 			return FALSE;
 		}
 		memcpy(&addend, execsrc + reloc->offset, 4);
-		target = (UINT64)(ULONG_PTR)symbol + addend + (UINT64)(ULONG_PTR)soff;
+		target = (INT64)(ULONG_PTR)symbol + addend + (INT64)(ULONG_PTR)soff;
 		basev = (UINT64)(ULONG_PTR)imgbase;
-		if (target < basev || (target - basev) > 0xFFFFFFFFULL) {
+		if (target < 0 || (UINT64)target < basev || (UINT64)target - basev > 0xFFFFFFFFULL) {
 			post_error_na(0x4d);
 			return FALSE;
 		}
@@ -501,7 +504,15 @@ BOOL process_reloc(OBJ_RELOC * reloc, char * execsrc, char * execdst, char * sym
 	}
 	else if (reloc->type >= RELOC64_REL32_0 && reloc->type <= RELOC64_REL32_5) {
 		char * rip, * fsymbol;
-		DWORD offset, addr;
+		/* the addend is SIGNED. GCC and clang keep the displacement where it
+		 * sits in the instruction and fold the bytes that follow it (an
+		 * immediate) into a NEGATIVE addend; MSVC reports those bytes as the
+		 * relocation type (REL32_1 .. REL32_5) and leaves the addend non-
+		 * negative. Read unsigned, -1 became +4GB and every such object died
+		 * with "relocation truncated to fit" (2026-12-12: each MinGW-built x64
+		 * sleep mask object - mov/cmp [rip+d], imm). */
+		INT32 addend;
+		DWORD addr;
 		INT64 check;
 
 		/* calculate the RIP of where this data will be ref'd from */
@@ -516,8 +527,8 @@ BOOL process_reloc(OBJ_RELOC * reloc, char * execsrc, char * execdst, char * sym
 				 * patched relocation offset begins. */
 
 		/* calculate the location of our rdata */
-		memcpy(&offset, execsrc + reloc->offset, 4);
-		fsymbol = (char *)symbol + offset + soff;
+		memcpy(&addend, execsrc + reloc->offset, 4);
+		fsymbol = (char *)symbol + addend + soff;
 
 		/* figure out the difference between rip and addr */
 		addr = (DWORD)((char *)fsymbol - (char *)rip);

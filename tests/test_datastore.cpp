@@ -1,5 +1,6 @@
 /* 4.9 Data Store / KV / syscall-method 的可执行规格。
- * 不链接 boff/hotbeef：这里给 command_* 依赖的符号提供测试桩。
+ * 不链接 hotbeef：这里给 command_* 依赖的符号提供测试桩（boff 自 2026-12-12
+ * 起在测试链接里，加载器本身由 test_boff_loader.cpp 跑）。
  */
 #include "test_harness.h"
 #include <Windows.h>
@@ -13,10 +14,10 @@
 
 GARGLEP * gparms = NULL;
 
-BOOL command_inline_execute_object_parsed(char * objblob, int objlen, DWORD entry, char * args, int alen, int conv) {
-	(void)objblob; (void)objlen; (void)entry; (void)args; (void)alen; (void)conv;
-	return TRUE;
-}
+/* the last error code anything in the link posted through post_error*.
+ * tests/test_boff_loader.cpp reads it: a load that links posts no 0x4d. */
+int g_test_post_error = 0;
+
 static DWORD g_spawn_slen;
 static DWORD g_spawn_plen;
 static BOOL g_spawn_x86;
@@ -35,9 +36,10 @@ void command_job_spawn_logic(DWORD type, DWORD wait, DWORD offset, char * shellc
 	if (parameter != NULL && plen > 0)
 		memcpy(g_spawn_param, parameter, plen < sizeof(g_spawn_param) ? plen : sizeof(g_spawn_param) - 1);
 }
-void post_error_na(int error) { (void)error; }
-void post_error_d(int error, int arg) { (void)error; (void)arg; }
-void post_error(int error, char * fmt, ...) { (void)error; (void)fmt; }
+void post_error_na(int error) { g_test_post_error = error; }
+void post_error_d(int error, int arg) { (void)arg; g_test_post_error = error; }
+void post_error(int error, char * fmt, ...) { (void)fmt; g_test_post_error = error; }
+void post_error_dd(int error, int arg1, int arg2) { (void)arg1; (void)arg2; g_test_post_error = error; }
 /* security.cpp 的 sanity 宏现在走 safe_exit（真身在 thread.cpp，不进测试
  * 构建）；宿主测试里加密失败应当显式失败而不是静默退出。 */
 void safe_exit() { throw TestFailure("safe_exit reached in host tests"); }
