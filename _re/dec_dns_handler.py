@@ -15,7 +15,7 @@ out.mkdir(parents=True, exist_ok=True)
 # cfr supports --jarfilter. Use it.
 CFR = r"C:/Users/Administrator/Desktop/cobaltstrike/ci-artifacts/cfr.jar"
 r = subprocess.run([
-    "C:/Users/Administrator/Desktop/jdk-21.0.12.1/bin/java.exe",
+    "C:/PROGRA~1/Java/jdk-25.0.5.1/bin/java.exe",
     "-jar", CFR, IMG,
     "--jarfilter", "server.Beacons",
     "--outputdir", str(out / "dec")],

@@ -37,7 +37,7 @@ import zipfile
 
 P3 = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ts\p3-llvm-bench"
 CRACK = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-official\4.9.1\CrackSleeve4.9"
-JDK = r"C:\Users\Administrator\Desktop\jdk-21.0.12.1\bin"
+JDK = r"C:\PROGRA~1\Java\jdk-25.0.5.1\bin"
 JAR = P3 + r"\build\libs\cs-gradle-4.9.1-SNAPSHOT-all.jar"
 LOG = P3 + r"\tsboot_run\r1.log"
 REPO = "bXZb/Beacon"

@@ -11,7 +11,7 @@ from pathlib import Path
 P3 = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ts\p3-llvm-bench"
 TSBOOT = P3 + r"\tsboot_run"
 LOG = TSBOOT + r"\r1.log"
-JDK = r"C:\Users\Administrator\Desktop\jdk-21.0.12.1\bin"
+JDK = r"C:\PROGRA~1\Java\jdk-25.0.5.1\bin"
 JAR = P3 + r"\build\libs\cs-gradle-4.9.1-SNAPSHOT-all.jar"
 BOFDIR = Path(r"C:\Users\Public\c2tc_bofs")
 OUT = open(r"C:\Users\Public\c2tc_test.log", "w", encoding="utf-8")

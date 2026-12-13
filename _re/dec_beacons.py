@@ -23,7 +23,7 @@ for n in wanted:
         continue
     cls = n.replace("/", ".").rstrip(".class") if False else n[:-len(".class")].replace("/", ".")
     r = subprocess.run([
-        "C:/Users/Administrator/Desktop/jdk-21.0.12.1/bin/java.exe",
+        "C:/PROGRA~1/Java/jdk-25.0.5.1/bin/java.exe",
         "-jar", CFR, str(OUT / n), "--outputdir", str(OUT / "dec")],
         capture_output=True, text=True)
     print("decompiled", cls, "rc=", r.returncode)

@@ -155,7 +155,7 @@ x86 产物路径：`Win32/Release/beacon.dll`（zip 里可能带目录）。明�
 
 ## 3. CrackSleeve 编码
 
-〔2026-12-13 注：本节和 §3.1、§4 讲的是官方镜像加 client jar overlay 的路线，已被 §0.2 取代。`4.9.1\CrackSleeve4.9`、`Desktop\4.9.1`、`Desktop\4.9.1\out\artifacts` 这些目录都不在了；JDK 在 `Desktop\jdk-21.0.12.1`，不在 Program Files。〕
+〔2026-12-13 注：本节和 §3.1、§4 讲的是官方镜像加 client jar overlay 的路线，已被 §0.2 取代。`4.9.1\CrackSleeve4.9`、`Desktop\4.9.1`、`Desktop\4.9.1\out\artifacts` 这些目录都不在了；JDK 在 `Desktop\jdk-21.0.12.1`，不在 Program Files。（2026-12-14 更正：JDK 21 已删，现用 `C:\Program Files\Java\jdk-25.0.5.1`，Gradle 9.9.4。）〕
 
 4.9.1 TS 是 GraalVM `TeamServerImage`，套筒在镜像里，**不是** jar 的 `sleeve/`。**监听器启动时 generate** = 明文 DLL → CrackSleeve encode（+32B XOR）→ 覆盖镜像 blob + 长度 4 字节。
 
@@ -251,7 +251,7 @@ SSL `-Djavax.net.ssl.keyStore=./cobaltstrike.store` 四个 `-D` 不能少，否�
 
 ### 5.1 启动
 
-〔2026-12-13 注：现行的台子见 §0.3。下面 jar、JDK、cna 三个路径都已失效：jar 是 TS 仓的 `build/libs/cs-gradle-4.9.1-SNAPSHOT-all.jar`，JDK 在 `Desktop\jdk-21.0.12.1`，cna 是 TS 仓的 `tsboot_run/headless_franken.cna`。〕
+〔2026-12-13 注：现行的台子见 §0.3。下面 jar、JDK、cna 三个路径都已失效：jar 是 TS 仓的 `build/libs/cs-gradle-4.9.1-SNAPSHOT-all.jar`，JDK 在 `Desktop\jdk-21.0.12.1`，cna 是 TS 仓的 `tsboot_run/headless_franken.cna`。（2026-12-14 更正：JDK 21 已删，现用 `C:\Program Files\Java\jdk-25.0.5.1`。）〕
 
 ```powershell
 $jar  = 'C:\Users\Administrator\Desktop\4.9.1\out\artifacts\4.9.1.jar'
