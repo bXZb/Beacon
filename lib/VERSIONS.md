@@ -43,7 +43,7 @@
    工程经 `#pragma comment(lib, ...)` 或链接器输入解析；x64 构建只链这两个 .lib。
 3. **x86 库不入库**：`lib/` 仍只提交 x64。CI `dll-x86` 作业每次用
    `thirdparty/build_trimmed.ps1 -Arch x86` 现编 `tomcrypt.x86.lib` /
-   `tommath.x86.lib` 再链 `Win32\Release\beacon.dll`（见 BUILD.md）。
+   `tommath.x86.lib` 再链 `Win32\Release\beacon.dll`（见 BUILD.md）。`dll-x86` 作业从 2026-11-05 起还编 dnsb 的 Win32；`dll-x86-rest` 作业从 2026-12-06 起编 pivot、extc2、winhttpb 的 Win32（2026-12-13 补注）。
 4. **替换 lib 的验收**：任何重新分发/重编的 lib 必须通过 `tests/` 下的协议
    golden 测试（含 keygen 探针），并核对 MAP 文件中 RSA 路径函数存在。
 
@@ -56,7 +56,7 @@ tests 中私钥侧验证因此改为分段验证（编码器结构 + 公钥模�
 该缺陷也是 `thirdparty/` 精简重编的直接动机之一：重编库落地后应恢复
 完整私钥解密回路测试。
 
-## 重编精简版（P4.16，待源码）
+## 重编精简版（P4.16；2026-12-13 更正：标题原写“待源码”，实际已落地——见文首的表和上面的 ARGTYPE=4 一节）
 
 `thirdparty/` 下备有精简重编配置与获取脚本（`thirdparty/README.md`）。
 目标：`LTC_NO_ECC` 等宏直接编掉死代码，使链接期符号桩方案成为不必要。

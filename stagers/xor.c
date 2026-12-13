@@ -1,7 +1,7 @@
 /* stagers/xor.c - the decoder a script asks for: &encode(data, "xor", arch)
  * (aggressor/bridges/ArtifactBridge takes them in that order: data, encoder,
  * arch) hands back bytes that, run, decode the
- * data and run it. It used to be a decoder out of resources/xor.bin (1,120
+ * data and run it. It used to be a decoder out of resources/xor.bin (840
  * variants of one Metasploit decoder, 47 KB) or xor64.bin, with
  * encoders.XorEncoder's words behind it.
  *

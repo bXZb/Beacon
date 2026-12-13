@@ -6,8 +6,12 @@
 
 ## 1. 配置 blob（settings）
 
-TeamServer patch 进 beacon 二进制的 `myargs[4096]` 数组（`settings.cpp`），
-整包经 **XOR 0x2E** 掩码存储：
+TeamServer patch 进 beacon 二进制的 `myargs[6144]` 数组（`settings.cpp`，`PATCH_SIZE` 6144）。
+存储时加的掩码（2026-12-06 起，raw-first 第 2 步；2026-12-13 更正本节——此前是整包 XOR 0x2E）：
+块尾的 8 字节是本载荷专属的种子，种子之前的每个字节与“从种子起步、按 XLIT 步进”的密钥流的顶字节异或；
+护栏打上时另有 user / computer / domain / ip 四层 XOR 掩码加一个快速校验和，校验不过就置空设置表（fail-close）。
+XOR 0x2E 只剩 SSH agent 补丁那条路还在用。两边的实现互证：beacon 的 `src/settings.cpp`（`settings_unstream`）、
+TS 仓的 `beacon/ConfigBlock.java`：
 
 ```
 settings := entry* zero-terminator
@@ -18,6 +22,8 @@ index    := 1..127；0 表示列表结束
 
 读取接口：`setting_short/setting_int/setting_ptr`（类型不符返回零值）。
 可执行规格：`tests\test_settings.cpp`。
+
+本文没有覆盖的：4.12 的任务号线格式（带 8 字节头的自定义线格式、回调类型），说明在 TS 仓的 `docs/ALIGN-4.13-PLAN.md` 第三批和 `docs/OFFICIAL-COMPAT-LEDGER.md` 的 wire 各节。
 
 ## 2. 会话密钥派生
 

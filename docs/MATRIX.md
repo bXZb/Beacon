@@ -1,5 +1,7 @@
 # 功能与矩阵完成度（2026-09-11）
 
+> **2026-12-13 状态**：本文件是 2026-09-11 到 10-02 对官方 4.9.1 团队服务器的活测矩阵，判定冻结在 2026-10-02（HEAD `805998c`）。那之后交付链整体换代（11-05 换成自有槽、12-06 raw-first、12-12 Arsenal Kit），§1 的总览不要再当现行状态引用；现行的兼容状态在 TS 仓的 `docs/OFFICIAL-COMPAT-LEDGER.md`。文中的分支 `4.9.1`、工作树名 `CobaltStrikeBeaconCppSource-main`、官方 TS `192.168.100.98`、探针机 `.198` 都是当时的：分支已删（现在只有 main 和 cmake），`.98` 已重装，2026-12-06 起配置块绑定自编译的 TS，新 sleeve 不能在官方 TS 上上线。本文件的路径和 §6.3 的编号被 `src/client_smb_extc2.cpp` 的注释引用，不要改名，不要重排节号。
+
 > **[2026-11-20 勘误]** 本文提到的 sleeve/stageless 体积上限（247808/309248 等）是
 > 官方容器时代（官方 artifact exe .data 节 / 官方 4.9.1 镜像 blob 槽）的约束，
 > 已被自编译 TS + own-exe/own-sleeve 交付链全部突破——DLL 本体当前无体积上限
@@ -124,9 +126,9 @@ CI `winhttpb.x64.dll` 槽 `0x05624CC0`（编码 cap 309280）。B1 子 `11175052
 
 排查插桩已从树里拿掉（**`b243338`**）：`cmd117_probe.h`、管道 `'1'/'2'/'3'`、`C:\Users\Public\cmd117_force_x86`。注入仍是 `9539bb2` 行为。CI 收敛后全绿：https://github.com/bXZb/Beacon/actions/runs/34592888623
 
-交付：`bspawn` 走 Headless `exportLocal`，overlay **client jar** + CWD 影子，不是 TS 槽。步骤见 `docs/LIVE-OPS.md`；经过见 `docs/CMD117-X86-FEEDBACK.md` 结案、`docs/CMD117-X86-DELIVERY.md`。
+交付：`bspawn` 走 Headless `exportLocal`，overlay **client jar** + CWD 影子，不是 TS 槽。步骤见 `docs/LIVE-OPS.md`；经过见 `docs/history/CMD117-X86-FEEDBACK.md` 结案、`docs/history/CMD117-X86-DELIVERY.md`（2026-12-13 归档后的路径）。
 
-hello.exe：`cs-agscript-mcp/scripts/ea/hello.exe`（PE x86 / 0x14c），stdout `grok-ea-117`。
+hello.exe：`cs-agscript-mcp/scripts/ea/hello.exe`（现在位于工作区的 `tools/cs-agscript-mcp/scripts/ea/hello.exe`——2026-12-13 补注）（PE x86 / 0x14c），stdout `grok-ea-117`。
 
 ---
 
@@ -177,7 +179,7 @@ dnsb64/pivot64 槽定位方法：官方 client jar 的 sleeve 条目（官方编
 | extc2（ext_r2b:2222/RegrExtC2） | — | **过** | TS 给载荷 280064B（=TS 槽新构建，经 stage 变换后与 CI 明文同尺寸不同哈希，官方行为）；INITIAL+pwd/shell `regr2-extc2-ok`/getuid 全部秒级、224 帧 0 错 |
 | dnsb（dns_go/go.regr.test） | — | **过** | 空 session 1907877810(=0x71b7e7b2) → task pwd → 39s 后 CHECKIN+ALT+INITIAL（bootstrap 语义复现）；shell `regr2-dnsb-ok` 22s 往返；60s 周期轮询稳定 |
 
-过程要点：残留 8 个 extc2 监听器抢 2222（hd_ext2 先绑成功）→ 全删后 ext_r2b 正常起；`sm_drive.wait` 有 pos 追踪 bug 会报假超时（dnsb INITIAL 实际 20:37:30 已到，看原始 r1.log）；`regr_drive.py` 已修 steal PID（env）与 ds 类型期望。测试后监听器/子会话/Headless 已清，TS 留 r2_nosm。原始日志 `ci-artifacts/regr2_*.log`。
+过程要点：残留 8 个 extc2 监听器抢 2222（hd_ext2 先绑成功）→ 全删后 ext_r2b 正常起；`sm_drive.wait` 有 pos 追踪 bug 会报假超时（dnsb INITIAL 实际 20:37:30 已到，看原始 r1.log）；`regr_drive.py` 已修 steal PID（env）与 ds 类型期望。测试后监听器/子会话/Headless 已清，TS 留 r2_nosm。原始日志 `ci-artifacts/regr2_*.log`。〔2026-12-13 补注：已清理，不在盘上；§8.2、§10.3 的 regr3_*、regr4_* 同。〕
 
 ## 6. dnsb / pivot / extc2 首轮活测（2026-09-30 深夜，套筒=CI 36700547283 重新编码 overlay）
 
@@ -212,14 +214,14 @@ egr3pipe` → `established link to parent` → INITIAL | **过**（INITIAL `1409
 
 ### 6.3 extc2.x64.dll —— **过线（2026-10-01 晨，全矩阵秒级往返）**
 
-**关键前提**：TS 交付的 extc2 载荷来自 **TS 镜像槽 0x0553E9A0**（cap 295968），不是 client jar sleeve——必须 `patch_ts.py --slot extc2` 打槽（已打，`TeamServerImage_patched.pre_extc2_x64` 备份）。
+**关键前提**：TS 交付的 extc2 载荷来自 **TS 镜像槽 0x0553E9A0**（cap 295968），不是 client jar sleeve——必须 `patch_ts.py --slot extc2` 打槽（已打，`TeamServerImage_patched.pre_extc2_x64` 备份）。（2026-12-13 补注：这是官方镜像时代的路线。现在 extc2 的载荷来自自有 jar 的槽，由工作区的 `_re/deploy_sleeves.py` 写入、`_re/jar_check.py` 核对。）
 
 **beacon 侧真修复与一次回滚**（槽内当前构建 `8195ac9`）：
 - `926be56`/`e83a243`：SMB/extc2 通道读循环丢弃 **<4 字节的保活帧**（TS 空转储 1B 帧直接转发会把 beacon 线程杀死），且检查在解密**之前**
 - ~~`39799bd` 零长度心跳帧~~ → **`8195ac9` 已回滚**：心跳发射基于对规范的误读——`block` 选项是 **TS 侧读超时**，会话循环自己推进，空闲 beacon 无需发任何帧；实测带心跳的构建输出时延 43-313s（输出帧被排在心跳后滞留），无心跳构建亚秒往返
 - `patch_ts.py` 曾有 **ETXTBSY 静默失败**：对运行中镜像 `open('wb')` 写入被 Linux 拒绝，报错被输出过滤吞掉——已改为写临时文件 + `os.replace`（rename 对运行中二进制合法）
 
-**控制器契约**（`ci-artifacts/extc2_controller.py`，全部实测钉死）：
+**控制器契约**（`ci-artifacts/extc2_controller.py`，全部实测钉死；脚本 2026-12-13 已不在盘上，表本身是钉死过的契约记录，与 `src/client_smb_extc2.cpp` 的实现注释互证——2026-12-13 补注）：
 
 | 规则 | 内容 |
 |---|---|
@@ -251,7 +253,7 @@ cna：`extc2_listener_create <名> <端口> <管道名>`（pipename 选项；默
 - `dll-x86`：现场编 trimmed x86 lib → `Win32\Release\beacon.dll`
 - `tests`：宿主机单测（`BEACON_TEST_ENABLE_KEYGEN`）
 
-推送与套筒步骤见 `docs/LIVE-OPS.md`。C1 已结案后的下一会话：`docs/NEXT-HANDOFF.md`（mimikatz、WinHTTP 未重复项、dnsb）。
+推送与套筒步骤见 `docs/LIVE-OPS.md`。C1 已结案后的下一会话：`docs/history/NEXT-HANDOFF.md`（mimikatz、WinHTTP 未重复项、dnsb；2026-12-13 归档后的路径）。
 
 ## 8. 加固批次 1–21 + own-table 回归缺陷（2026-10-02 晨，HEAD 2050a30，CI 36897836605）
 
@@ -357,7 +359,7 @@ FILE_MAP_EXECUTE（视图 RX）。修复：finalize 会跳过时自己翻 PAGE_E
 - WH 通道 spawn 交付尺寸 = **编码套筒尺寸**（293408），WI/x86 = 明文+8——needle 公式按通道区分。
 - dnsb 空会话 dump 行所有字段空白（`pid= user= listener=`），识别法 = spawn 后 beacon_count 增量 + bid 集合差。
 - x86 明文余量仅剩 **512B**（247296/247808）——D 批收敛（dns_put 梯子表驱动等）是恢复余量的必经路。
-- 原始日志 `ci-artifacts/regr4_*.log`；驱动脚本 `pivot_regr4.py`/`extc2_regr4.py`/`dnsb_regr4.py`/`dnsb_regr4b.py`/`mask_sanity_r4.py`。
+- 原始日志 `ci-artifacts/regr4_*.log`；驱动脚本 `pivot_regr4.py`/`extc2_regr4.py`/`dnsb_regr4.py`/`dnsb_regr4b.py`/`mask_sanity_r4.py`。〔2026-12-13 补注：这批日志和驱动脚本已不在盘上。〕
 
 测试后：本轮监听器（smb_r4/tcp_r4/ext_r4）已删、子会话已 exit、Headless 已关、TS 复位 r2_nosm（ps 硬验证）。旧父 beacon_b4.exe（今晨 mini_sm 轮产物）在 mini_sm 下静默之谜未查（TS profile 不应影响已烘焙配置的运行中 beacon）——记录在案，不影响本轮结论。
 
@@ -399,4 +401,4 @@ FILE_MAP_EXECUTE（视图 RX）。修复：finalize 会跳过时自己翻 PAGE_E
 
 dnsb 286720 / x64 293888 / WH 292864 / extc2 281600 / pivot 283648 / x86 247296（余量 512B，未恢复——被对齐粒度吞掉，后续需更大收敛才有效）。
 
-工具沉淀：`_re/rewrite_dnsput.py`、`_re/dns_layout.json`（从 git 解析的档位表）、`_re/verify_dnsput_equiv.py`（改用解析版）。驱动：`pivot_regr4.py`/`extc2_regr4.py`/`dnsb_regr4*.py`。测试后 TS 复位 r2_nosm（ps 硬验证），监听器/子会话/Headless 已清。
+工具沉淀：`_re/rewrite_dnsput.py`、`_re/dns_layout.json`（从 git 解析的档位表）、`_re/verify_dnsput_equiv.py`（改用解析版）。〔2026-12-13 补注：这几个脚本和中间产物已清理。〕驱动：`pivot_regr4.py`/`extc2_regr4.py`/`dnsb_regr4*.py`。测试后 TS 复位 r2_nosm（ps 硬验证），监听器/子会话/Headless 已清。

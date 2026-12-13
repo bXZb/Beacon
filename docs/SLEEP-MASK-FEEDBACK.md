@@ -1,6 +1,8 @@
 # x64 sleep_mask BOF 反馈
 
-接手会话写这里。不要改 `SLEEP-MASK-HANDOFF.md`。
+接手会话写这里。不要改 `SLEEP-MASK-HANDOFF.md`（它 2026-12-13 起归档在 `docs/history/`，原样保存）。
+
+> **2026-12-13 状态**：这是 2026-09 那一轮的写回，有两处结论后来变了，原地有更正。x64 的 sleep_mask 之后继续演进（own 表的合成下沉到 `gargleint`，之后又有 4.10+ 的 BeaconGate 和用户掩码对象），见 `EVASION-ROADMAP.md` 和 TS 仓的 `docs/ALIGN-4.13-PLAN.md` 第二批。本文件留在原路径：`src/boff.cpp`、`src/gargleint.cpp` 的注释引用它。
 
 ---
 
@@ -46,11 +48,11 @@
 
 ### 修复（`42309cb` + 清理 `5c753e1`）
 
-`boff.cpp` conv==1 路径：invoke 前用 **`sm_build_own_table`** 从**我们自己内存中的 PE 头**合成掩码表——掩 headers 页 + `.text`/`.rdata`/`.data`（clamp 到 SizeOfImage），**跳过 `.pdata`/`.fptable`/`.reloc`**。全部诊断代码（dump/标记/SEH/快照/页映射）已删，只留这一个函数（~50 行，双架构编译）。`d1a3699` 的 heap 过滤与 `gargle_setup_parms` 未动。
+`boff.cpp` conv==1 路径：invoke 前用 **own 表的合成函数（当时的名字是 `sm_build_own_table`）** 从**我们自己内存中的 PE 头**合成掩码表——掩 headers 页 + `.text`/`.rdata`/`.data`（clamp 到 SizeOfImage），**跳过 `.pdata`/`.fptable`/`.reloc`**。〔2026-12-13 更正：这个函数现在叫 `gargle_own_sections`，已从 `boff.cpp` 下沉到 `src/gargleint.cpp`（批次 D，`1d87bb1`），conv==1 和 4.5 蹦床两条路径都调用它，策略没变。另外 `0f5490a` 修了它读 SizeOfImage 时用错 PE 偏移（+0x50）的缺陷——本文定稿的时候这张表其实从来没有真正建成，当时的“成功”只是一张头页表（`MATRIX.md` §9.1）。〕全部诊断代码（dump/标记/SEH/快照/页映射）已删，只留这一个函数（~50 行，双架构编译）。`d1a3699` 的 heap 过滤与 `gargle_setup_parms` 未动。
 
 ### 遗留 / 下一步建议
 
-1. **`gargle_setup_parms` 仍读官方表**（4.5 蹦床路径 + -1 patch）。x86/无 blob 时不受影响（不 invoke），但若以后 x86 也接官方 sleepmask 对象，需把 own-table 下沉到 gargleint。
+1. **`gargle_setup_parms` 仍读官方表**（4.5 蹦床路径 + -1 patch）。x86/无 blob 时不受影响（不 invoke），但若以后 x86 也接官方 sleepmask 对象，需把 own-table 下沉到 gargleint。〔2026-12-13 更新：已按此解决——own 表已下沉到 gargleint（`1d87bb1`），蹦床路径同样合成 own 表，conv==1 把 `info.sections` 赋回之后会重推 own 表（`2050a30`）。“x86 接官方或用户掩码对象的路径”仍是开放项。〕
 2. heap 记录表 dump 窗口曾截到 24 条（heapN 打印已删）；若再排查 heap XOR，先恢复全量打印。
 3. 官方语义下 `.rdata/.data` 掩了、`.fptable`（函数表）跳过——若要更贴近官方全掩码，需先确认 `.fptable` 掩码期间无间接调用穿过（skip5 已证睡眠窗口内无害，但 BOF 执行期间未单独测）。
 

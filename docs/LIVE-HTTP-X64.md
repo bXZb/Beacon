@@ -1,5 +1,7 @@
 # Live 结论：CS 4.9.1 协议兼容 HTTP WinINet x64
 
+> **2026-12-13 状态**：历史记录（2026-09-02 到 09-06 的首轮活测原始结论），正文不动。它和 `MATRIX.md`（§3 是本文件 §7 的定稿，§2 是 §1 的定稿）、`LIVE-OPS.md` 有重叠，操作备忘以 `LIVE-OPS.md` 为准。本文件独有的、值得留的三处：bof_res（setting 74）的结论、steal 的跨会话语义、SOCKS UDP 的测法。下文的工作树名和分支是当时的（分支 `4.9.1` 已删）；`cs-agscript-mcp/` 开头的路径现在都在工作区的 `tools/` 下。分轮备忘 `r1_report.md` / `r2_report.md` / `r3_report.md` 三份 2026-12-13 起收在 `docs/history/`（文件名没改，正文里的引用不用改）；原始日志 `r1.log` 还在 `tools/` 下。
+
 > **[2026-11-20 勘误]** 本文提到的 sleeve/stageless 体积上限（247808/309248 等）是
 > 官方容器时代（官方 artifact exe .data 节 / 官方 4.9.1 镜像 blob 槽）的约束，
 > 已被自编译 TS + own-exe/own-sleeve 交付链全部突破——DLL 本体当前无体积上限
@@ -196,7 +198,7 @@ implant `command_data_store_execute_assembly` 已在 4.9.1 分支，本次只加
 
 ## 9. B2：x86 `beacon.dll` 套筒（历史；已被 MATRIX 取代）
 
-> **2026-09 更正**：第一次 RSA checkin 后掉线的根因是 `GargleSleep` 16KB 栈上缓冲触发 x86 `__chkstk`。堆分配修复后主循环稳定。本节保留当时现场，**不要当当前结论**。当前 x86 矩阵与 cmd 117 见 `docs/MATRIX.md`、`docs/CMD117-X86-HANDOFF.md`。
+> **2026-09 更正**：第一次 RSA checkin 后掉线的根因是 `GargleSleep` 16KB 栈上缓冲触发 x86 `__chkstk`。堆分配修复后主循环稳定。本节保留当时现场，**不要当当前结论**。当前 x86 矩阵与 cmd 117 见 `docs/MATRIX.md`、`docs/history/CMD117-X86-HANDOFF.md`（2026-12-13 归档后的路径）。
 
 - CI [34010289682](https://github.com/bXZb/Beacon/actions/runs/34010289682) `beacon-x86`：plain **246272**（槽明文 cap 247808，余 1536）
 - 修复：`CreateThread` 按 WINAPI 转（x86 C2440）；`/EXPORT:ReflectiveLoader=_ReflectiveLoader@4`

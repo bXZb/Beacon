@@ -2,7 +2,9 @@
 
 来源：Cobalt Strike 4.12 blog + SafeBreach《Process Injection Using Windows
 Thread Pools》(2024-11) + Outflank《Introducing Early Cascade Injection》
-(2024-10)。实现状态：**脚手架已落**（inject.h 0xB/0xC/0xD 槽位 + inject.cpp
+(2024-10)。实现状态（2026-12-13 更新）：**三式都已落地**——EarlyCascade（0xD，TS 仓账本 C-29）、TpStartRoutineStub（0xC，C-27）、TpDirect（0xB，C-25）；inject.h 的槽位、inject.cpp 的分发、TS `ProcessInject.java` 的操作码 11/12/13、Loader 的 profile 语句都在。
+
+〔下面是 2026-11-09 写下的状态，留作历史〕实现状态：**脚手架已落**（inject.h 0xB/0xC/0xD 槽位 + inject.cpp
 分发 + TS ProcessInject.java 操作码 11/12/13 + Loader profile 语句），本体=
 研究级后续（三式的结构布局/签名扫描均无公开源码）。
 
@@ -64,7 +66,7 @@ feat 40d4825）**：锚簇=SharedUserData+0x330 cookie 装载+mov eax,40h+mov rd
 - 触发早于 EDR-Preloading（AvrfpAPILookupCallbackRoutine），且无需改内存
   保护关断（开关布尔在恒可写 .data）
 
-## 实现路线（下一步）
+## 实现路线（已全部走完：EarlyCascade → TpStartRoutineStub → TpDirect，即 TS 仓账本的 C-29 / C-27 / C-25；2026-12-13 更新，原题是“下一步”）
 
 1. EarlyCascade 先行（机制最确定）：本地 ntdll 反汇编推导两全局的签名扫描
    → position-independent stub（模板：DV/ObfSetThreadContext 的手写桩经验）

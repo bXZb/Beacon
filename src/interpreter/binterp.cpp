@@ -1,13 +1,13 @@
 /* ---------------------------------------------------------------------------
  * 4.13 Beacon Interpreter (tier-3 item 12).
  *
- * Official contract (4.13 "Lost In Translation" + Cobalt-Strike/
- * beacon-interpreter skills.md): C scripts run inside a VM baked into the
- * beacon; no implicit main() (top-level statements are the entry), packed
- * BOF-style arguments arrive through the runtime globals __argc (packed
- * byte length) and __argv (pointer to the packed buffer), native APIs are
- * declared with BOF DFR signatures `LIB$Func: conv ret (args);`, output
- * goes back through the Beacon output APIs.
+ * Official contract (4.13 "Lost In Translation" + the upstream repo
+ * Cobalt-Strike/beacon-interpreter, its skills document): C scripts run in
+ * a VM baked into the beacon; no implicit main() (top-level statements are
+ * the entry), packed BOF-style arguments arrive through the runtime globals
+ * __argc (packed byte length) and __argv (pointer to the packed buffer),
+ * native APIs are declared with BOF DFR signatures `LIB$Func: conv ret
+ * (args);`, output goes back through the Beacon output APIs.
  *
  * Our shape (documented divergences, see docs/TIER3-BATTLE.md):
  *   - the VM is vendored picoc v2.3.2 (BSD) compiled into the beacon; the

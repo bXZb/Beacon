@@ -13,8 +13,10 @@ encoding the DNS one wanted (`netbios.bin`).
 
 Not a stager, but built here the same way: `xor.c`, the decoder that
 `&encode(data, "xor", arch)` puts in front of a payload on the team server
-(`xor.x86.s0.bin`, `xor.x64.s0.bin`). It took the place of `xor.bin` (1,120
-variants of one Metasploit decoder, 47 KB) and `xor64.bin`.
+(`xor.x86.s0.bin`, `xor.x64.s0.bin`). It took the place of `xor.bin` (840
+variants of one Metasploit decoder, 47 KB; counted on 2026-12-13 the way
+the official code reads the file: 720 stubs of 52 bytes and 120 of 56 bytes) and
+`xor64.bin`.
 
 | listener | stager | file | arch | what fetches the stage |
 |---|---|---|---|---|

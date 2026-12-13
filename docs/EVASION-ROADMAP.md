@@ -1,10 +1,28 @@
-# 前沿规避研究路线（evasion-research 分支）
+# 前沿规避研究路线（已并入 main；evasion-research 分支名已成历史）
 
 创建：2026-10-03，基线 = `4.9.1` 分支 `08e2eef`（六通道全绿 + 二轮加固后的树）。
-本分支只做规避研究与实验；合入 `4.9.1` 的门槛 = 六通道回归 + 本路线 Phase 0 矩阵双绿。
+本分支只做规避研究与实验；合入 `4.9.1` 的门槛 = 六通道回归 + 本路线 Phase 0 矩阵双绿。（2026-12-13 补注：这条研究线已随 `feat/post-4.9.1` 一并在 2026-12-03 并入 main，`feat/post-4.9.1`、`4.9.1`、`evasion-research` 分支都已删除，现在只有 main 和 cmake；上面写的门槛是开工时定的，已按它执行完。）
 
 来源：2026-10-03 联网调研（见 §6 借码清单）+ 2026-09-13/19 既有定论（自定义 beacon
 主线、gate 按 4.12 形状期权、社区借码不借约）。
+
+> **现状速览（2026-12-13 补注）**：本文是按时间追加的战史，节号被源码注释引用，不重排。先看这张表，再按需读后面的节。
+>
+> | 线 | 终态 | 节 |
+> |---|---|---|
+> | P0 基线 / 矩阵 | 完成。扫描器工具在仓库外（工作区 `tools/evasion-lab/`，二进制不入库）；基线记录在 `evasion-lab/EVASION-BASELINE.md` | §2 |
+> | P1 Gen3 睡眠（1a RC4 旋转 + 1b 调用栈伪装） | x64 过线（2026-10-04 收口）；1c 免翻转判死 | §8–§12 |
+> | P2 gate | 25 条 SSN；syscall method 0 = API、1 = direct、2 = indirect（不超过 4 个参数走 v2 的 RA 链，更多走 v3 的合成帧），加 DR0–7 清零 | §13.2、§13.5、§14（R20-21）、§13.10 |
+> | P3 bofwin | 过线，走 jar 的 rl0k 槽 | §13.11、§14.1–14.2、§14.4 |
+> | P4 落地链 | image-backed UDRL、私有堆、自写 EXE 壳、inject BOF、mutator 全部完成 | §14、§14.3 |
+> | Phase 5 行为降敏 | 未开工 | §“Phase 5” |
+> | x86 | gen3-1a 睡眠掩码已落地（2026-12-06）；没有调用栈伪装、没有 BeaconGate，不走 4.10+ 的用户掩码对象路径 | §13.6、§13.7、§15 |
+> | 4.10+ BeaconGate / bMask / 用户 sleepmask 对象 | 已实现。本文没有对应的节，记录在 TS 仓的 `docs/ALIGN-4.13-PLAN.md` 第二批和 `docs/OFFICIAL-COMPAT-LEDGER.md` | — |
+> | raw-first（自研 stager、脚本外壳、staged 小壳） | 自研 stager 和脚本外壳在用。staged EXE / 服务 EXE / DLL 的小壳 2026-12-12 起不再出货：导出改走官方 Arsenal Kit，它的 x64 模板依赖 UCRT（只在 Win10 以后运行），服务 EXE 和 DLL 的行为与我方壳不同；壳的源码留在 `shells/` | §16–§19 |
+>
+> 仍未关闭：Phase 5；ETWti 采样；真机 EDR 实验室；HTA-exe 的二进制安全落盘写法；`netbios.bin`、`reverse*.bin`；MemNT 式 PTE 直改；x86 的调用栈伪装与 BeaconGate。
+>
+> 目录：§0 总原则 · §1 六层现状 · §2 Phase 0 · §3–§5 Phase 定义 · §6 借码清单 · §7 诚实边界 · §8–§10 Phase 1 战史 · §11–§12 Phase 1 收口 + CFG · §13 Phase 2/3 · §14 Phase 4 · §“Phase 5” · §15 x86 睡眠掩码 · §16 头页实测 · §17–17.2 自研 stager · §18 脚本外壳 · §19 小壳
 
 ---
 
@@ -18,6 +36,7 @@
    教训：等价性验证从 git 程序化解析，活测兜底）。
 4. 约束：本机无编译器（CI 为准）；x86 明文余量仅 ~512B —— Phase 1/2 的自研件 x64 先行，
    x86 走官方 blob 回退或 jar-only。
+   〔2026-12-13 补注：x86 的 512B 余量是官方容器时代的口径，2026-11-20 起作废；x86 自 `5765fd3`（2026-12-06）起有自己的 gen3-1a 睡眠掩蔽，见 §15。〕
 
 ## 1. 六层现状（2026-10-03 基线自评）
 
@@ -32,11 +51,11 @@
 
 ## 2. Phase 0 —— 基线与度量（先行）
 
-- [ ] 扫描器矩阵（`evasion-lab/tools/`，二进制不入库）：PE-sieve（aggressive）、Moneta；
+- [x] 扫描器矩阵（工具在仓库外，二进制不入库：工作区 `tools/evasion-lab/tools/`——2026-12-13 补注）：PE-sieve（aggressive）、Moneta；
       可选加 BeaconEye / Hunt-Sleeping-Beacons（无编译器，有 release 才加）。
-- [ ] 基线协议：artifact 生成 EXE（走 client CWD 影子=当期构建）→ 本地起进程 → 矩阵扫描
+- [x] 基线协议：artifact 生成 EXE（走 client CWD 影子=当期构建）→ 本地起进程 → 矩阵扫描
       → 记录命中（`evasion-lab/EVASION-BASELINE.md`）。
-- [ ] 两个基线点：r2_nosm（掩码关，现状 worst/best 对照）与 mini_sm（掩码开）。
+- [x] 两个基线点：r2_nosm（掩码关，现状 worst/best 对照）与 mini_sm（掩码开）。
 - [ ] ETWti 采样：睡眠周期内权限翻转/线程事件计数（工具待选，允许降级为
       ETWEventTrace 脚本级）。
 - 产出：六层可见性清单 = 后续所有 Phase 的验收尺。
@@ -85,7 +104,7 @@
 | 5 | naksyn 系列文章 + "Don't Be So Primitive" | Phase 4 module stomping 配方 | 文章 |
 | 6 | 0xdbgman EDR Tradecraft | 检测视角对照表 | 文章 |
 
-参考源码镜像到 `evasion-lab/reference/`（保留原许可与出处注释）。
+参考源码镜像到 `evasion-lab/reference/`（保留出处注释）。〔2026-12-13 补注：两个上游仓库（CallStackMasker、Ekko）都没有 LICENSE 文件，各自保留所有权利；它们能不能留在公开托管的仓库里，待定。〕
 
 ## 7. 诚实边界
 
@@ -363,7 +382,7 @@ mask 或 Crystal Mask 可直接插上）。种子=src/syscalls.cpp（SSN 直读+
    RtlAllocateHeap——indirect syscall 的 return address 落 ntdll `syscall;ret` gadget，
    再在其上伪造调用方帧（synthetic frames 最小版）。
 3. **接入点**：inject_mirror/inject.cpp/execute.cpp/boff.cpp 的敏感调用改走 gate；
-   syscalls.cpp:98 旧静态 stub 裸 RWX 自伤修复（fresh RX 分配+销毁，早已完成）。
+   syscalls.cpp 的旧静态 stub 裸 RWX 自伤修复（fresh RX 分配+销毁，早已完成；当年的行号 :98 已漂移——2026-12-13 补注）。
 4. **防御增补**（2026-10-03 联网复查结论）：DR 寄存器检测+周期清零（对抗 EDR 硬件
    断点钩 syscall——Cymulate Blindside/Praetorian DR+ETWti 路线）。
 5. 验收：六通道回归 + ETWti/钩子检测器对照（用户态钩子场景 SSN 直读生效；无真机
@@ -813,7 +832,7 @@ image-backed 上线过线**：
   重定位。第一刀 loader 因 `.rdata` 字符串 + CRT `memset` + `__imp_VirtualQuery`
   抛异常，Sleep 吞成 `$null`，空 loader 循环填墙。修成 ROR13 哈希 + 栈宽名
   + `__stosb/__movsb` 后 extract **3228B 干净**（镜像器与 client 一致）。
-- extractor 取**第一个可执行节的 byte 0** 当入口。`#pragma code_seg(".text$aaa")`
+- extractor 取 `.text` 节（没有 `.text` 时取最后一个可执行节）的 byte 0 当入口。〔2026-12-13 补注更正：原写“第一个可执行节”；现在的 `udrl/check_object.py` 和 `udrl/ReflectiveLoader.c` 读的都是 `.text`，否则最后一个可执行节。〕`#pragma code_seg(".text$aaa")`
   把节名写进字符串表（`/566`），碰巧仍是最后一个 EXEC 节。`bw_after_hop` 若
   排在 `ReflectiveLoader` 前会抢走 byte 0——DOS stub 跳进 `MEM_RELEASE`
   （dump RIP=0x8000）。**入口必须是 ReflectiveLoader**。
@@ -852,6 +871,8 @@ loader 四轮转储修（全有 WER LocalDumps）：
 缓冲释放（需不占 byte 0 的 continuation）、自写 EXE 模板、inject BOF、
 mutator、private heap。Phase 5 未开工。
 
+〔2026-12-13 补注：上面列的“未做”后来都做完了——容器 decode 的缓冲释放、自写 EXE 模板、inject BOF、mutator、私有堆，见 §14.3 和它后面的各节；Phase 5 仍未开工。〕
+
 ### 14.1 默认墙不能砍；BOFWIN 改走 jar rl0k（2026-10-11，b1640ed）
 
 **定论修正**：`pe.process` / `BeaconRDLL.process` 从 ReflectiveLoader
@@ -870,7 +891,7 @@ loader 会打爆后面的 `.text`。因此 **TS 槽里的默认 5K 墙必须留�
 - CI artifact `beacon-x64-rl0k`；空 Win32-only BOF `tests/bof_empty.c`
   （`go()`，零导入）。
 
-**BOFWIN 真 TS 活测（UDRL EXE + mini_sm）未过线**：rl0k+BOFWIN EXE
+**BOFWIN 真 TS 活测（UDRL EXE + mini_sm）当时未过线（次日晚在 §14.2 收口过线——2026-12-13 补注）**：rl0k+BOFWIN EXE
 INITIAL 四次全绿（bid 1604300702 / 1050747370 / 1121572310 / 711809900），
 `binline_execute` 任务发出（CHECKIN 64B）后进程消失。四轮转储：
 1. RIP=`bofwin_window` 掩码后 `call [g_bw_stubs]`（/O1 从密文 .data 重载）
@@ -1186,7 +1207,7 @@ BOF 之后掩码仍照常，再 `pwd` 仍回话。差别只有 `binfo`：wipe �
   堆块在映像范围内）会双重加密——代码注释里 Round 12 的那个故障。**读码
   推的，没有实测。**
 - 掩码段表的推导（`src/gargleint.cpp:25` `gargle_own_sections`）：首次睡眠、
-  把 BOF 当用户睡眠掩码对象加载时（`src/boff.cpp:1154`，`conv == 1`）、
+  把 BOF 当用户睡眠掩码对象加载时（`src/boff.cpp:1171`，`conv == 1`；行号按现在的代码更新过了，原记 1154——2026-12-13 补注）、
   BOFWIN 构建每次 BOF 之后。换进宿主的头之后一旦重推导，段表就是宿主的，
   `.data` 不再被掩——**推论，没有实测**（这次用的普通槽，普通 BOF 不触发
   重推导）。清零的头让推导失败，退回生成器给的表。
@@ -1428,7 +1449,7 @@ x86 和管道全绿。调试器里看到 loader 把**分配基址**当成了映�
 
 beacon `157e960`（CI run 47906523632，11 job 全绿），加 `4ee6221`（自测台的偶发失败，
 run 47909997334）。`stagers/xor.c`：Aggressor 的 `&encode` 交出来的那段解码器。官方是
-`resources/xor.bin`（一个 Metasploit 解码器的 1,120 个变体，47 KB）里挑一个，或
+`resources/xor.bin`（一个 Metasploit 解码器的 840 个变体，47 KB；2026-12-13 注：原写 1,120，按官方的读法数过是 720 个 52 字节的加 120 个 56 字节的）里挑一个，或
 `xor64.bin`，把长度和 key 补丁进去，后面接 `XorEncoder` 的字。
 
 **做法**（细节在 `stagers/README.md`）：
@@ -1664,3 +1685,5 @@ jar 里都是常量 false，这个分支走不到——修的是写错的分支�
   时代的写死阈值，我方壳的 x86 staged exe 只有约 5.3 KB，等了 60 秒超时，后面四组没跑。
   阈值改掉之后同一个 jar 上单独重跑。同类还有 `tsboot_run/doh_live.py` 和
   `ci_all_sleeves.py`（改了没跑，原因在 TS 账本那一节）。
+
+**2026-12-12 去向（2026-12-13 补注）**：这一节做的 24 个小壳不再出货。EXE / 服务 EXE / DLL 的导出全部改由官方 Arsenal Kit 给出，jar 里没有任何壳；TS 侧的 `shells/` 包和 `resources/shells/` 已删（TS `ead2e3d`）。壳的源码留在 `shells/`，CI 照旧构建并自测。详见 TS 仓 `docs/OFFICIAL-COMPAT-LEDGER.md` 的“官方 Arsenal Kit 接管”一节，以及 `shells/README.md` 顶部的说明。

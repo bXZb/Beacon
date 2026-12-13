@@ -1,6 +1,6 @@
 # 下一会话：C1 已结案后的工作
 
-给**另一个会话**。cmd 117 / x86 交付 / guardrails needle **不要再当主线重开**。日常步骤：`docs/LIVE-OPS.md`。矩阵：`docs/MATRIX.md`。写回：`docs/NEXT-FEEDBACK.md`。
+给**另一个会话**。cmd 117 / x86 交付 / guardrails needle **不要再当主线重开**。日常步骤：`docs/LIVE-OPS.md`。矩阵：`docs/MATRIX.md`。写回：`docs/history/NEXT-FEEDBACK.md`（2026-12-13 归档后的路径）。
 
 客户端工程：`C:\Users\Administrator\Desktop\4.9.1`，规范 `AGENTS.md`（overlay copy-then-edit；`src/sleeve/beacon.dll` 由 `build.ps1` 打进 fat jar）。
 

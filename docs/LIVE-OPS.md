@@ -1,4 +1,8 @@
-# 构建、套筒、TeamServer、活测规范
+# 活测规程：现行做法在前，2026-09 的旧台子在后
+
+> **[2026-12-13 整理]** 本文件分两部分。**第一部分（§0）是现行做法。** **第二部分（§1 起）是 2026-09 到 11 月旧台子的规程原文**，留作历史：
+> 其中的分支名、仓库根、主机、路径和体积上限多数已经失效，失效的地方原地用“〔2026-12-13 注：…〕”标出来，不要照着做。
+> 这个文件的路径被 TS 仓的 `c2profile/Lint.java` 引用，不要改名或搬动。
 
 > **[2026-11-20 勘误] 本手册描述的交付路线已过时**：官方 4.9.1 TeamServerImage
 > （GraalVM 镜像 blob）+ CrackSleeve + client-jar overlay 流程已被 **FrankenTS 自编译
@@ -7,12 +11,98 @@
 > 上限）。本文的 cap 表（247808/307200/309248）仅在"向官方 4.9.1 镜像部署 sleeve"
 > 这一历史场景下有效。仅存官方容器语义 = x86 stager（httpstager.bin 拉取 stage）。
 
+---
 
-给后续会话直接照做。路径以本机 `C:\Users\Administrator\Desktop\cobaltstrike` 为准。
+## 0. 现行做法（2026-12-13）
+
+### 0.1 硬约束
+
+- **本机不编 C++**，也不要为了编它在本机装 VS。C++ 的出货件一律来自 GitHub Actions（`windows-2022`，MSVC）；本机只有 MSYS2 的 gcc 和 zig，用来做预检。
+- 只动 **`main`**：它是唯一的开发线，推送一律推 main。`cmake` 是 LLVM / 混淆的研制线，不往 main 合。`4.9.1`、`feat/post-4.9.1` 这些旧分支已删；本机的工作树目录名 `cobaltstrike-beacon\feat-post-4.9.1` 是历史名。
+- 仓库：`https://github.com/bXZb/Beacon.git`，现在是私有仓。原先这里写着“内容上照旧按公开仓对待，官方 Arsenal Kit 这类专有的东西不进仓”；这条约束用户 2026-12-13 已取消，仓里原有的那几样（`tools/kit_*.txt`、`evasion-lab/reference/`、`docs/history/SLEEP-MASK-HANDOFF.md`）照旧留着。
+- PAT：`C:\Users\Administrator\Desktop\cobaltstrike\GITHUB_PERSONAL_ACCESS_TOKEN.txt`。**禁止**写入 `.git/config`、禁止出现在 commit、禁止 `git remote set-url` 带 token。
+- GitHub 走代理 `http://127.0.0.1:10808`（直连会 reset）。
+- 推送按 URL 推，这样不会动 `.git/config`；它也不会刷新 `origin/main` 这个跟踪引用，核对远端用 `ls-remote`。输出里的 token 要打码：
+
+```bash
+TOKEN=$(tr -d '[:space:]' < /c/Users/Administrator/Desktop/cobaltstrike/GITHUB_PERSONAL_ACCESS_TOKEN.txt)
+git -c credential.helper= -c http.proxy=http://127.0.0.1:10808 push "https://x-access-token:${TOKEN}@github.com/bXZb/Beacon.git" main 2>&1 | sed "s/${TOKEN}/****/g"
+git -c http.proxy=http://127.0.0.1:10808 ls-remote "https://x-access-token:${TOKEN}@github.com/bXZb/Beacon.git" refs/heads/main | sed "s/${TOKEN}/****/g"
+```
+
+- 活测判定：OUTPUT / ALT / PS / LS / 文件，**不要**只认 TASKED。
+- 用户杀掉的 Headless 会话，未经允许不要再拉起来。
+- PowerShell 5.1：含中文的 `.ps1` 必须 UTF-8 **带 BOM**，否则当 GBK 解析。
+- **不要为了测试改这台机器的网络配置。** 测试台的地址由工作区的 `_re/lab_ip.sh` 从网卡读（DHCP 的，会变），不要写死。
+- 测试跑在用户正在用的桌面上：不要弹任何窗口。
+- 同一时刻只跑一条链或一个活测；链在跑的时候不改 TS 的源码，不重建 jar。
+- 跑“预期会坏”的映像（冲出的、坏头的、模糊测试的样本）一律在“挂起创建 → 放进作业对象 → 恢复”的约束里跑。
+
+### 0.2 交付链：从 CI 到 jar
+
+1. 推 `main`，等 `.github/workflows/build.yml` 跑完。它有 7 个 job：`dll`、`udrl`、`covertvpn-v2`、`ndisprot-driver`、`dll-x86`、`dll-x86-rest`、`tests`；另有手动的 `trimlib.yml`。换槽之前 `dll`、`dll-x86`、`dll-x86-rest`、`udrl`、`tests` 都要绿。**job 绿不等于测试跑过**：看 `tests` 日志里的用例计数行。
+2. 取回产物。一次 run 放一个新的空目录：
+
+   ```bash
+   python -I _re/ci_fetch.py <run-id> <dest-dir> <artifact-name> [<artifact-name> ...]
+   ```
+
+   它按 GitHub 记的 sha256 核对每个 zip，并在 `<dest-dir>/_manifest.json` 里记下 run、提交号、每个 artifact 的摘要和每个解出来文件的 sha256。release 构建从 2026-12-06 起不带构建戳，“这是哪一次构建的”就靠这份清单。
+3. 先停掉团队服务器、客户端和测试台，再写槽（只在内容会变的时候才重写一个槽，所以提交里看得出什么真的动了）：
+
+   ```bash
+   python -I _re/deploy_sleeves.py <ci-dir>      # 15 个 DLL 槽和 2 个加载器对象，对应关系在脚本的头注释里；每个槽解码回读核对
+   python -I _re/deploy_stagers.py <ci-dir>      # stager 的 blob 和清单，用的是 stager 那一次 CI 的目录
+   ```
+
+4. 重建 jar，核对字节数，再核对 jar 里的 sleeve 就是取回来的那一份：
+
+   ```bash
+   ./gradlew shadowJar
+   python -I _re/jar_check.py <ci-dir> <stager-ci-dir>
+   ```
+
+5. **sleeve 和 TS 绑定**：2026-12-06 起配置块按新的编码烘焙，beacon 的 sleeve 必须和 TS 在同一个 jar 里一起换。新 sleeve 在官方 4.9.1 的团队服务器上上不了线。
+
+### 0.3 测试台
+
+测试台的脚本在工作区的 `_re/`（不在仓里）；profile、cna 和驱动脚本在 TS 仓的 `tsboot_run/`。
+
+- 起一套栈、拆掉：`bash _re/gate_round.sh up <profile> <tag>` 起团队服务器和无界面客户端（`data/` 每次是新的）；`bash _re/gate_round.sh down <tag> [image.exe]`。`down` 不按 tag 区分栈，所以同一时刻只跑一套。
+- 发一条命令、等一行日志、取最新的 beacon id：`gate_round.sh send <TAB 分隔的一行>`、`gate_round.sh wait <regex> [秒]`、`gate_round.sh bid`。睡眠的单位是秒。
+- 开关都是环境变量：`FIRST_SLEEP=<秒>`（见 0.4）；`KITCNA=0` 不带 Arsenal Kit 起栈（默认带）；`SMCNA=<sleepmask.cna>`、`PICNA=<processinject.cna>` 把那两个 kit 自己的脚本也交给客户端。
+- 地址由 `_re/lab_ip.sh` 给出，不要在脚本里写死。
+- 回归链：`bash _re/verify_14.sh <后缀>`（4.11 默认值下的四步回归）、`bash _re/run_kit.sh <后缀>`（2026-12-12 起带 Arsenal Kit 的回归链）。日志以 `exit=` 结尾的步骤在重跑时跳过——被截断的链是续跑的，要重跑某一步就删它的日志。
+- **`verify_14.sh` 的外层退出码恒为 0**：看里面每一步的计数行。
+
+### 0.4 测试台的睡眠：每个会话的“第一觉”
+
+这个测试台导出的 beacon 默认睡 60 秒。4.9.1 的 `Profile.getSleep()` 里 `.sleep` 优先于 `.sleeptime` / `.jitter`，而 Loader 给 `.sleep` 的默认值是 `"60s"`，所以 profile 里的 `set sleeptime "5000"` 被静默忽略。上线之后发的 `sleep 5` 要等它第一次醒才被接走，每个新会话都先付这一分钟。
+
+- 要短的第一觉：在 profile 里写 `set sleep "5s"`，或者起栈时带 `FIRST_SLEEP=<秒>`（`gate_round.sh up` 给 profile 的副本追加一行 `set sleep`；profile 自己写了 `set sleep` 就不动它）。`verify_14.sh` 和 `run_kit.sh` 默认带 5。
+- 量睡眠窗口的探针不要带 `FIRST_SLEEP`。也不要设 0：beacon 把小于 3 秒的睡眠当交互态（不掩蔽、连续轮询），3 到 5 秒才和真实路径一致。
+- 新写的活测等“第一次醒”一律等应答，不要写死秒数。
+- 离线核对一个 profile 烘进 beacon 的睡眠和抖动：`java -cp <jar> _re/SleepOfProfile.java <profile>...`。
+
+### 0.5 停一条链或一个活测的顺序
+
+先停链的 bash（`TaskStop`，或 `_re/stop_proc.ps1 -Name '^bash\.exe$' -Pattern '<脚本名>'`），再停测试进程（`_re/stop_proc.ps1 -Pattern '<脚本名>'`），再 `_re/chain_pids.ps1 -Kill`，再 `bash _re/gate_round.sh down <tag> "<image>"`，最后用 `_re/field.ps1` 看残留。顺序反了，一个套件死掉只会让链接着跑下一个。按进程句柄和启动时间核对，不要用从日志里读来的 pid。
+
+### 0.6 cap 表和 TS 的 1 MB 预算
+
+第二部分 §3、§4 里的 cap 表（247808、307200、309248、295968 等）是官方 4.9.1 镜像里 blob 槽的容量，2026-11-20 起作废：我方的 sleeve 是 jar 的 zip 条目，DLL 本体没有体积上限（release 构建在 398 到 659 KB）。
+
+TS 侧的 `Lint.java` 在 stage 变换后的结果超过 1 MB（`1048576`）时报错。那只是一个合理性的预算，和 cap 表没有关系。真正的约束来自 psexec：它把整个服务 EXE 当成一个任务下发，而 beacon 一次最多取 1 MB（`src/clientint.h` 的 `MAX_GET`）。Arsenal Kit 的 `artifactkit_stage_size` 因此定在 786432。
 
 ---
 
+# 第二部分：2026-09 旧台子的规程（历史）
+
+〔原文的引子，只对当时成立〕给后续会话直接照做。路径以本机 `C:\Users\Administrator\Desktop\cobaltstrike` 为准。
+
 ## 1. 硬约束
+
+〔2026-12-13 注：现行的约束见 §0.1。下面“只动分支 `4.9.1`”和“仓库（公开）”两条已经变了：现在只动 `main`，仓库是私有的。〕
 
 - **本机不编 C++**。改完 commit + push，等 GitHub Actions。不要在本机装 VS 去编。
 - 只动分支 **`4.9.1`**。`main` 保持 4.5 基线。
@@ -29,6 +119,7 @@
 ## 2. 推送并跑 GitHub Actions
 
 仓库根：`CobaltStrikeBeaconCppSource-main`。
+〔2026-12-13 注：现在是 `cobaltstrike-beacon\feat-post-4.9.1`（分支 main）。下面命令里的 `4.9.1` 分支已删，现行推法见 §0.1。〕
 
 ```powershell
 Set-Location C:\Users\Administrator\Desktop\cobaltstrike\CobaltStrikeBeaconCppSource-main
@@ -58,11 +149,13 @@ GET /repos/bXZb/Beacon/actions/runs/<id>/artifacts
 GET /repos/bXZb/Beacon/actions/artifacts/<artifact_id>/zip
 ```
 
-x86 产物路径：`Win32/Release/beacon.dll`（zip 里可能带目录）。明文必须 **≤ 247808**。
+x86 产物路径：`Win32/Release/beacon.dll`（zip 里可能带目录）。明文必须 **≤ 247808**。〔2026-11-20 起作废，见 §0.6。〕
 
 ---
 
 ## 3. CrackSleeve 编码
+
+〔2026-12-13 注：本节和 §3.1、§4 讲的是官方镜像加 client jar overlay 的路线，已被 §0.2 取代。`4.9.1\CrackSleeve4.9`、`Desktop\4.9.1`、`Desktop\4.9.1\out\artifacts` 这些目录都不在了；JDK 在 `Desktop\jdk-21.0.12.1`，不在 Program Files。〕
 
 4.9.1 TS 是 GraalVM `TeamServerImage`，套筒在镜像里，**不是** jar 的 `sleeve/`。**监听器启动时 generate** = 明文 DLL → CrackSleeve encode（+32B XOR）→ 覆盖镜像 blob + 长度 4 字节。
 
@@ -112,7 +205,9 @@ GitHub artifact zip 若 302 到 Azure blob：**重定向请求不要带 Authoriz
 
 ## 4. Patch TeamServer（`patch_ts.py`）
 
-脚本：`cs-agscript-mcp/scripts/patch_ts.py`。SSH 到 `192.168.100.98` root/`password`，改 `/root/4.9.1/TeamServerImage_patched`。
+〔2026-12-13 注：历史。`patch_ts.py` 现在位于工作区的 `tools/cs-agscript-mcp/scripts/`；`ci-artifacts/patch_all_slots.py` 已不在盘上；`.98` 在 2026-11-19 重装过，这一节里的主机、路径和口令都不再有效。〕
+
+脚本：`cs-agscript-mcp/scripts/patch_ts.py`。它 SSH 到 `192.168.100.98`，改 `/root/4.9.1/TeamServerImage_patched`。〔2026-12-13 注：原句在这里写着那台主机的 root 口令，整理时删去了。〕
 
 槽位（编码 blob，长度在 slot-4）：
 
@@ -155,6 +250,8 @@ SSL `-Djavax.net.ssl.keyStore=./cobaltstrike.store` 四个 `-D` 不能少，否�
 ## 5. Headless Aggressor 矩阵
 
 ### 5.1 启动
+
+〔2026-12-13 注：现行的台子见 §0.3。下面 jar、JDK、cna 三个路径都已失效：jar 是 TS 仓的 `build/libs/cs-gradle-4.9.1-SNAPSHOT-all.jar`，JDK 在 `Desktop\jdk-21.0.12.1`，cna 是 TS 仓的 `tsboot_run/headless_franken.cna`。〕
 
 ```powershell
 $jar  = 'C:\Users\Administrator\Desktop\4.9.1\out\artifacts\4.9.1.jar'
@@ -211,6 +308,8 @@ SOCKS 绑在 **TeamServer** `192.168.100.98`，不是 Headless 那台 Windows。
 
 ### 5.4 常用环境
 
+〔2026-12-13 注：这是 2026-09 的台子。`.98` 已重装，TS 现在跑在本机；hello.exe 现在位于工作区的 `tools/cs-agscript-mcp/scripts/ea/hello.exe`。〕
+
 | 项 | 值 |
 |---|---|
 | TS | `192.168.100.98:50050` 密码 `123456`；HTTP 8080 |
@@ -242,19 +341,21 @@ SOCKS 绑在 **TeamServer** `192.168.100.98`，不是 Headless 那台 Windows。
 
 ## 7. 文档索引
 
+〔2026-12-13 注：下表的路径已按归档后的位置更新；全仓的文档索引在 `docs/README.md`。〕
+
 | 文件 | 内容 |
 |---|---|
-| `docs/MATRIX.md` | 当前功能/矩阵完成度 |
-| `docs/LIVE-OPS.md` | 本文件：CI、套筒、Headless、overlay |
-| `docs/CMD117-X86-HANDOFF.md` | x86 cmd 117 早期注入排查（已结案，勿当实验笔记改） |
-| `docs/CMD117-X86-FEEDBACK.md` | 排查经过 + 结案活测 |
-| `docs/CMD117-X86-DELIVERY.md` | spawn 走 client jar，不是 TS 槽 |
-| `docs/CMD117-X86-DELIVERY-HANDOFF.md` | 交付接手（已结案） |
-| `docs/CMD117-X86-DELIVERY-FEEDBACK.md` | 交付写回：CWD/jar overlay |
+| `docs/MATRIX.md` | 2026-09 到 10-02 对官方 TS 的活测矩阵（历史） |
+| `docs/LIVE-OPS.md` | 本文件：§0 是现行做法，后面是旧台子的规程 |
+| `docs/history/CMD117-X86-HANDOFF.md` | x86 cmd 117 早期注入排查（已结案，勿当实验笔记改） |
+| `docs/history/CMD117-X86-FEEDBACK.md` | 排查经过 + 结案活测 |
+| `docs/history/CMD117-X86-DELIVERY.md` | spawn 走 client jar，不是 TS 槽 |
+| `docs/history/CMD117-X86-DELIVERY-HANDOFF.md` | 交付接手（已结案） |
+| `docs/history/CMD117-X86-DELIVERY-FEEDBACK.md` | 交付写回：CWD/jar overlay |
 | `docs/LIVE-HTTP-X64.md` | x64 活测原始结论（§9 x86 掉线是过时记录） |
 | `docs/BUILD.md` | MSVC/CI 工程 |
 | `docs/WIRE-PROTOCOL.md` | 线缆协议 |
-| `docs/NEXT-HANDOFF.md` | C1 结案后下一会话（mimikatz / WinHTTP 尾巴 / dnsb） |
-| `docs/NEXT-FEEDBACK.md` | 那个会话写回 |
-| `docs/SLEEP-MASK-HANDOFF.md` | x64 sleep_mask BOF 卡死接手 |
+| `docs/history/NEXT-HANDOFF.md` | C1 结案后下一会话（mimikatz / WinHTTP 尾巴 / dnsb） |
+| `docs/history/NEXT-FEEDBACK.md` | 那个会话写回 |
+| `docs/history/SLEEP-MASK-HANDOFF.md` | x64 sleep_mask BOF 卡死接手 |
 | `docs/SLEEP-MASK-FEEDBACK.md` | 那个会话写回 |

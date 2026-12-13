@@ -1,5 +1,7 @@
 # shells
 
+> **Status since 2026-12-12 (noted 2026-12-13)**: these shells do not ship any more. The jar carries no shell at all - the team server's `shells/` package (`StagedShell` / `ShellBlob`) and `resources/shells/` are gone (TS `ead2e3d`) - and every EXE, service EXE and DLL export goes through the official Arsenal Kit (`arsenal_kit.cna`, the `EXECUTABLE_ARTIFACT_GENERATOR` hook). The source stays in this directory and the CI (build.yml, "Build shells") still builds and self-tests it, but nothing from here goes into the jar. The rest of this file is the spec of that source, and the measurements of the batch that shipped on 2026-12-09.
+
 Our own staged EXE, service EXE and DLL: what the official small templates
 (`artifact32.exe`, `artifact64.exe`, `artifact32svc.exe`, `artifact64svc.exe`,
 `artifact32.dll`, `artifact64.x64.dll`) were for - a file that carries a
@@ -8,7 +10,7 @@ road, and they did not fit what they had to carry: their payload room is
 1,036 bytes, the stagers of ours are 1.5-2 KB, so since raw-first step 4
 every staged file of ours went into one of the 310 KB templates behind the
 team server's back (`BaseArtifactUtils._patchArtifact`, the `bigSibling`
-fall-through). A staged file is 4-8 KB now.
+fall-through). A staged file was 4-8 KB while these shells shipped (2026-12-09 to 12-11); since 2026-12-12 the staged exports are the Arsenal Kit's templates, 19-25 KB on x64 and 51-55 KB on x86.
 
 | kind | file | what starts the payload |
 |---|---|---|
@@ -18,8 +20,8 @@ fall-through). A staged file is 4-8 KB now.
 
 One source (`shell.c`) per kind, architecture (`x64`, `x86`) and seed
 (`s0`..`s3`): 24 PEs, built by `build.py` on the CI runner (MSVC, `link
-/Brepro`) and run there by `selftest.py`. The team server ships them as
-`resources/shells/` and writes each file at the export (`shells/StagedShell.java`).
+/Brepro`) and run there by `selftest.py`. The team server shipped them as
+`resources/shells/` and wrote each file at the export (`shells/StagedShell.java`) until 2026-12-12.
 
 ## The file
 
@@ -247,7 +249,7 @@ with them: eleven of eleven, 123 of 123 on each leg.
 
 ## Measured
 
-What ships - the sixth CI run (48247401697, 2026-12-09, 6b0586d: the shells
+What shipped then - the sixth CI run (48247401697, 2026-12-09, 6b0586d: the shells
 that look for their record from the end), MSVC 14.44 on GitHub's runner. The
 twenty-four are 108,544 bytes together, 3.5-6 KB a file, where the large
 template each of them takes the place of is 310 KB:

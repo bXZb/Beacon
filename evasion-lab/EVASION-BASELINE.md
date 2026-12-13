@@ -1,6 +1,8 @@
 # Phase 0 基线扫描记录（首轮，2026-10-03）
 
-环境：TS=192.168.100.98 r2_nosm（**掩码关、无 process-inject 块**）；构建=805998c
+> 2026-12-13：本文件原先在仓库根，名叫 evasion-lab-baseline；现在搬到 `docs/EVASION-ROADMAP.md` §2 原来写的这个路径上。内容是 2026-10 的记录，正文没有改。
+
+环境：TS=192.168.100.98 r2_nosm（**掩码关、无 process-inject 块**；2026-10-03 当时的台子，该机后来重装、TS 已迁到本机——2026-12-13 补注）；构建=805998c
 （CI 37003242690）；Headless=grok-ev0；扫描器=PE-sieve 0.4.1.1（/data 2 /shellc 3
 /imp 3）+ Moneta 1.0（-m ioc）。
 
@@ -60,7 +62,7 @@ loader stub）——②是自研 loader 映射的运行镜像，③是模板 .da
 # 生成与启动
 #   Headless inbox: artifact http exe x64 C:\Users\Public\beacon_evX.exe
 #   或 spawn http x64（经活着的父会话）
-MSYS_NO_PATHCONV=1 ./tools/pe-sieve64.exe /pid <PID> /dir results/<dir> /data 2 /shellc 3 /imp 3
+MSYS_NO_PATHCONV=1 ./tools/pe-sieve64.exe /pid <PID> /dir results/<dir> /data 2 /shellc 3 /imp 3    # 扫描器的二进制不在仓库里：在工作区 tools/evasion-lab/tools/（Moneta64.exe 同）
 MSYS_NO_PATHCONV=1 ./tools/Moneta64.exe -m ioc -p <PID>
 ```
 

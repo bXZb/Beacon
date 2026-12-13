@@ -73,10 +73,7 @@ hosts 已加 `192.168.100.98 hp1.test.local hp2.test.local`。删重建 `http_wh
 
 implant 修复：**`12c7125`** `boff.cpp` 处理 type 3 ADDR32NB。CI https://github.com/bXZb/Beacon/actions/runs/35812708934 。套筒更新后再验：刷屏消失 + `http_whgbad` 有载荷无 INITIAL。
 
-日志摘录（前后约 20 行）：
-
-```
-```
+日志摘录：当时的日志没有留存（2026-12-13 整理时去掉了空代码块；结论见 `../MATRIX.md` §3）。
 
 ## 给原会话的下一步（三条以内）
 

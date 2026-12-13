@@ -1,5 +1,7 @@
 # 构建指南
 
+> 2026-12-13 补注：复核过“快速开始”“工具链”“测试”三节，仍准。交付和 CI 的描述已按现状更正并标了日期；“体积硬约束”一节是官方容器时代的历史，已加勘误。
+
 ## 快速开始
 
 ```powershell
@@ -11,11 +13,11 @@
 ```
 
 产物：`x64\Release\<name>.x64.dll` 或 `Win32\Release\<name>.dll` + 同名 `.map`。
-`-HttpLibrary winhttp` 时 x64 产物为 `winhttpb.x64.dll`（TS 槽明文上限 309248 B）；
-x86 wininet 槽 `sleeve/beacon.dll` 明文上限 **247808**（编码 247840-32）。
-x86 库：CI `dll-x86` 作业用 `thirdparty/build_trimmed.ps1 -Arch x86` 现编，不提交 `lib/*.x86.lib`。
+`-HttpLibrary winhttp` 时 x64 产物为 `winhttpb.x64.dll`。
+（2026-12-13 补注：这里原来还写着“TS 槽明文上限 309248 B”和 x86 槽的“明文上限 247808 / 编码 247840-32”，那是官方容器时代的约束，2026-11-20 起作废——`2f32f2f` 删了 `build.ps1` 里的检查，这份文档当时漏改。DLL 本体现在没有体积上限，我方的 release 构建在 398–659 KB。）
+x86 库：CI `dll-x86` 作业用 `thirdparty/build_trimmed.ps1 -Arch x86` 现编，不提交 `lib/*.x86.lib`。（2026-12-13 补注：`dll-x86` 作业从 2026-11-05 起还编 dnsb 的 Win32；`dll-x86-rest` 作业从 2026-12-06 起编 pivot、extc2、winhttpb 的 Win32。）
 
-本机不编。推送 GitHub Actions、CrackSleeve、**client jar overlay**（`bspawn` 走 jar 不是 TS 槽）、`patch_ts.py`：见 `docs/LIVE-OPS.md`。客户端 `Desktop\4.9.1` 的 `src/sleeve/` + `build.ps1` 把编码 DLL 打进 `out/artifacts/4.9.1.jar`。
+本机不编。推送 GitHub Actions；出货件从 CI 的 artifact 取回、写进自编译 TS 的 jar，现行做法见 `docs/LIVE-OPS.md` 的 §0。（2026-12-13 补注：这里原来写的 CrackSleeve、client jar overlay、`patch_ts.py`、`Desktop\4.9.1` 是官方镜像时代的路线，已废，那些目录也不在了。）
 
 ## 工具链（CI 实证 2026-08-29 修订）
 
@@ -34,12 +36,15 @@ CI（`build.yml`）显式以 `-Toolset v143` 运行——让"工具链漂移"在
 - `common.props` —— 四变体共享的构建属性（工具集/SDK/库路径/Release 策略/MAP 生成）。
   各 vcxproj 仅保留差异项（预处理宏、目标名）。**不要**把共享设置改回各工程内部。
 - `lib\` —— vendored 预编译依赖（`tomcrypt.x64.lib`/`tommath.x64.lib`），
-  版本与验收要求见 `lib\VERSIONS.md`。头文件是 LTC 1.17，与 lib 配对，
-  不可单独替换其一。
+  版本与验收要求见 `lib\VERSIONS.md`。头文件是上游 LibTomCrypt 1.18.2，与 lib 配对，
+  不可单独替换其一（2026-12-13 补注：原写 1.17，那是换库之前的情况，见 `lib\VERSIONS.md` 的“历史取证存档”）。
 - `thirdparty\` —— 精简重编 LTC/LTM 的配方与脚本（有网环境执行）。
-- `.github\workflows\build.yml` —— CI：4 变体构建 + 体积上报 + 测试。
+- `.github\workflows\build.yml` —— CI（2026-12-13 更正）：7 个 job——`dll`（四个 x64 变体，加 WinHTTP 和 rl0k / kdebug / pause 变体）、`udrl`（加载器对象、stager、壳，两种架构，带自测）、`covertvpn-v2`、`ndisprot-driver`、`dll-x86`（beacon、dnsb 的 Win32）、`dll-x86-rest`（pivot、extc2、winhttpb 的 Win32）、`tests`；另有手动的 `trimlib.yml`。原写“4 变体构建 + 体积上报 + 测试”。
 
-## 体积硬约束（stageless 部署相关）
+## 体积硬约束（stageless 部署相关；官方容器时代的历史）
+
+> **2026-12-13 勘误**：本节是官方容器时代的约束（官方的 `artifact64big.exe` 把 DLL 写进它自己的 `.data` 节），2026-11-20 起作废——`2f32f2f` 删了 `build.ps1` 里的检查，这份文档当时漏改。我方的交付不走那个容器，DLL 本体没有体积上限。正文留作历史。
+
 
 CS 的 stageless 容器 `artifact64big.exe` 把 beacon DLL 写进自身 `.data` 节：
 RawSize `0x42600` = 271872 B，扣 20 B 头 → **payload 上限 271852 B**，
@@ -57,4 +62,4 @@ RawSize `0x42600` = 271872 B，扣 20 B 头 → **payload 上限 271852 B**，
   （见 `docs\WIRE-PROTOCOL.md`），替换任何依赖库后必须全绿；
 - CI 每次推送自动运行。
 
-推送、下载 artifact、CrackSleeve 套筒、patch TeamServer、Headless 矩阵活测：见 `docs/LIVE-OPS.md`。功能完成度见 `docs/MATRIX.md`。
+推送、取回 artifact、换槽、活测：见 `docs/LIVE-OPS.md`（§0 是现行做法）。功能完成度：`docs/MATRIX.md` 是 2026-09 到 10-02 对官方 TS 的活测矩阵（历史），现行的兼容状态在 TS 仓的 `docs/OFFICIAL-COMPAT-LEDGER.md`。
