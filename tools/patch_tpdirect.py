@@ -2,7 +2,7 @@
 """patch_tpdirect.py - replace the inject_via_tpdirect scaffold DECLINE in
 inject_tier2.cpp with the real implementation (C-25: empirically closed on
 2026-11-13, tools/tpd_harness.py 3/3 PASS @ Callback +0x38)."""
-P = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-beacon\feat-post-4.9.1\src\inject_tier2.cpp"
+P = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\src\inject_tier2.cpp"
 s = open(P, "rb").read()
 
 old = b"""BOOL inject_via_tpdirect(INJECTCONTEXT * context, LPVOID lpStartAddress, LPVOID lpParameter) {

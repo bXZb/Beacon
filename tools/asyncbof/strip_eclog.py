@@ -4,7 +4,7 @@ patsies) and its call sites, and add the ASYNCDLL_DIAG compile-time gate
 around the pipe-based [asyncdiag] diagnostics."""
 import re
 
-P = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-beacon\feat-post-4.9.1\tools\asyncbof\asyncdll.cpp"
+P = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools\asyncbof\asyncdll.cpp"
 s = open(P, "rb").read()
 
 # 1) drop the eclog function (comment line + body)

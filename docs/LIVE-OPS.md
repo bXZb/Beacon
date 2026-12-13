@@ -18,7 +18,7 @@
 ### 0.1 硬约束
 
 - **本机不编 C++**，也不要为了编它在本机装 VS。C++ 的出货件一律来自 GitHub Actions（`windows-2022`，MSVC）；本机只有 MSYS2 的 gcc 和 zig，用来做预检。
-- 只动 **`main`**：它是唯一的开发线，推送一律推 main。`cmake` 是 LLVM / 混淆的研制线，不往 main 合。`4.9.1`、`feat/post-4.9.1` 这些旧分支已删；本机的工作树目录名 `cobaltstrike-beacon\feat-post-4.9.1` 是历史名。
+- 只动 **`main`**：它是唯一的开发线，推送一律推 main。`cmake` 是 LLVM / 混淆的研制线，不往 main 合。`4.9.1`、`feat/post-4.9.1` 这些旧分支已删；本机的工作树在 `cobaltstrike\beacon`（2026-12-13 搬的，此前在 `cobaltstrike-beacon\feat-post-4.9.1`）；团队服务器仓在旁边的 `cobaltstrike\cobaltstrike`，Arsenal Kit 在 `cobaltstrike\arsenal-kit`。
 - 仓库：`https://github.com/bXZb/Beacon.git`，现在是私有仓。原先这里写着“内容上照旧按公开仓对待，官方 Arsenal Kit 这类专有的东西不进仓”；这条约束用户 2026-12-13 已取消，仓里原有的那几样（`tools/kit_*.txt`、`evasion-lab/reference/`、`docs/history/SLEEP-MASK-HANDOFF.md`）照旧留着。
 - PAT：`C:\Users\Administrator\Desktop\cobaltstrike\GITHUB_PERSONAL_ACCESS_TOKEN.txt`。**禁止**写入 `.git/config`、禁止出现在 commit、禁止 `git remote set-url` 带 token。
 - GitHub 走代理 `http://127.0.0.1:10808`（直连会 reset）。
@@ -119,7 +119,7 @@ TS 侧的 `Lint.java` 在 stage 变换后的结果超过 1 MB（`1048576`）时�
 ## 2. 推送并跑 GitHub Actions
 
 仓库根：`CobaltStrikeBeaconCppSource-main`。
-〔2026-12-13 注：现在是 `cobaltstrike-beacon\feat-post-4.9.1`（分支 main）。下面命令里的 `4.9.1` 分支已删，现行推法见 §0.1。〕
+〔2026-12-13 注：现在是 `cobaltstrike\beacon`（分支 main；2026-12-13 从 `cobaltstrike-beacon\feat-post-4.9.1` 搬过来）。下面命令里的 `4.9.1` 分支已删，现行推法见 §0.1。〕
 
 ```powershell
 Set-Location C:\Users\Administrator\Desktop\cobaltstrike\CobaltStrikeBeaconCppSource-main

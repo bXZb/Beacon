@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-p = Path(r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-beacon\feat-post-4.9.1\tools\asyncbof\asyncdll.cpp")
+p = Path(r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools\asyncbof\asyncdll.cpp")
 t = p.read_bytes()
 t = t.replace(b'eclog-ready b2[64];', b'b2[64];')
 # the inserted block: fix the mangled \n in the _snprintf literal

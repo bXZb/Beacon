@@ -1,6 +1,6 @@
 from pathlib import Path
 
-p = Path(r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-beacon\feat-post-4.9.1\tools\asyncbof\asyncdll.cpp")
+p = Path(r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools\asyncbof\asyncdll.cpp")
 t = p.read_bytes()
 NL = b"\r\n" if b"\r\n" in t[:400] else b"\n"
 

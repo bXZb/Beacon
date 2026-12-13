@@ -84,7 +84,7 @@ CHILD = r"C:\Users\Public\kit2_child.py"
 _CHILD_SRC_PLACEHOLDER = (r'''
 import ctypes, struct, sys, time, os
 from ctypes import wintypes
-sys.path.insert(0, r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-beacon\feat-post-4.9.1\tools")
+sys.path.insert(0, r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools")
 from kit_local_harness2 import patch_kit, ARGS
 k32 = ctypes.windll.kernel32
 k32.VirtualAlloc.restype = ctypes.c_void_p
