@@ -77,9 +77,9 @@ git -c http.proxy=http://127.0.0.1:10808 ls-remote "https://x-access-token:${TOK
 
 ### 0.4 测试台的睡眠：每个会话的“第一觉”
 
-这个测试台导出的 beacon 默认睡 60 秒。4.9.1 的 `Profile.getSleep()` 里 `.sleep` 优先于 `.sleeptime` / `.jitter`，而 Loader 给 `.sleep` 的默认值是 `"60s"`，所以 profile 里的 `set sleeptime "5000"` 被静默忽略。上线之后发的 `sleep 5` 要等它第一次醒才被接走，每个新会话都先付这一分钟。
+beacon 导出时带的睡眠和抖动就是 profile 写的那两样（2026-12-13 起；在此之前 Loader 给 `.sleep` 登记了默认值 `"60s"`，所有 profile 的 `set sleeptime` / `set jitter` 都被静默忽略，beacon 一律睡 60 秒——已修，见 TS 仓账本“profile 的睡眠选项”一节）。写法二选一：`set sleeptime "<毫秒>"` 加 `set jitter "<0-99>"`，或者 4.9 的 `set sleep "<时长串>"`（`"5s"`、`"20 25"`、`"1d 13h 34m 45s 25j"`）；两种都写时 `sleep` 优先，不报错。写 60000 的 profile 每个新会话仍先付一分钟：上线之后发的 `sleep 5` 要等它第一次醒才被接走。
 
-- 要短的第一觉：在 profile 里写 `set sleep "5s"`，或者起栈时带 `FIRST_SLEEP=<秒>`（`gate_round.sh up` 给 profile 的副本追加一行 `set sleep`；profile 自己写了 `set sleep` 就不动它）。`verify_14.sh` 和 `run_kit.sh` 默认带 5。
+- 要短的第一觉：profile 里写短的 `sleeptime`（5000 就是 5 秒）。`FIRST_SLEEP=<秒>` 仍然可用：`gate_round.sh up` 给 profile 的副本追加一行 `set sleep`，压过 profile 自己的值（profile 自己写了 `set sleep` 就不动它）。`verify_14.sh` 和 `run_kit.sh` 默认带 5，现在只对写 60000 的 profile 还有作用。
 - 量睡眠窗口的探针不要带 `FIRST_SLEEP`。也不要设 0：beacon 把小于 3 秒的睡眠当交互态（不掩蔽、连续轮询），3 到 5 秒才和真实路径一致。
 - 新写的活测等“第一次醒”一律等应答，不要写死秒数。
 - 离线核对一个 profile 烘进 beacon 的睡眠和抖动：`java -cp <jar> _re/SleepOfProfile.java <profile>...`。
