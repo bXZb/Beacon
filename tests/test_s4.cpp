@@ -207,7 +207,7 @@ TEST(sleepmask_xor_roundtrip_and_unpatched) {
 	memcpy(sleepmask_region, saved, 16416);
 }
 
-TEST(bof_res_setting_74_kv) {
+TEST(bof_res_setting_kv) {
 	unsigned char blob[4096];
 	const char * res = "bof-resource-blob";
 	int rlen = (int)strlen(res) + 1;

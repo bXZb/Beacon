@@ -1,10 +1,11 @@
 /*
  * 4.12 UDC2 parity: User-Defined C2 channel as a BOF (udc2-vs contract).
  *
- * The client embeds the packed BOF into the payload config:
- *   SETTING_UDC2_BOF    (87) - command-100 wire-object format blob
- *   SETTING_UDC2_LENGTH (88) - total blob length (binary-safe)
- *   SETTING_UDC2_ENTRY  (89) - 'go' entry offset into the code section
+ * The client embeds the packed BOF into the payload config (our numbers,
+ * see beacon.h):
+ *   SETTING_UDC2_BOF    (0x104) - command-100 wire-object format blob
+ *   SETTING_UDC2_LENGTH (0x105) - total blob length (binary-safe)
+ *   SETTING_UDC2_ENTRY  (0x106) - 'go' entry offset into the code section
  *
  * At boot udc2_init() loads the BOF through the ordinary BOF loader and
  * calls go(UDC2_INFO*) - the BOF fills in udc2Proxy()/udc2Close(). Every

@@ -156,10 +156,71 @@ typedef struct {
 #define SETTING_MAX_RETRY_STRATEGY_INCREASE   72
 #define SETTING_MAX_RETRY_STRATEGY_DURATION   73
 
-/* 4.9 additions (parsed generically by settings_init; consumed where noted) */
-#define SETTING_BOF_RESOURCE      74 /* .process-inject.bof_res blob → BeaconAddValue("bof_res") */
+/* Settings 74 and up carry the official numbers and types, so a config
+ * ripper reads a payload of ours the way it reads an official one. 1-73 is
+ * the stock table (every public parser has it). 74-91 is the table Fox-IT's
+ * dissect.cobaltstrike read off real beacons - the only public source for
+ * it; where another source exists it agrees (the official 4.9.1 client
+ * writes 75 and 76, the sleepmask kit's WinApi enum is the order of 78).
+ * Parsed generically by settings_init; consumed where noted.
+ *
+ *  74  masked watermark (4.7) - not baked here
+ *  75  host profile, up to 1024B (4.9)
+ *  76  data store size (4.9)
+ *  77  http-beacon data_required (4.10): 1 = the team server puts data in
+ *      every answer, so a 200 with no body is not the team server
+ *  78  stage.beacon_gate (4.10): one byte per API the profile gates
+ *  79  http-post client_max_post_get_packet (4.11)
+ *  80  http-post client_max_post_post_size (4.11)
+ *  81-87  dns-over-https (4.11): enabled, verb, user agent, proxy server,
+ *      servers, accept types, headers
+ *  88  process-inject drip loading (4.12), 89 its delay
+ *  90  in no sample Fox-IT saw
+ *  91  checkin_delay (4.13)
+ * Not documented anywhere public, so ours: the code of the verb in 82 (the
+ * manual says "GET or POST"; 1 is GET), and whether 88 is the option's
+ * switch or a size - it is the switch here, the chunk size is
+ * SETTING_PROCINJ_DRIP_SIZE.
+ * 87 is not baked: the dns-over-https block's header statements are not
+ * implemented. */
 #define SETTING_HOST_PROFILES     75 /* 4.9 Host Profiles, up to 1024B — hostprof_reload/apply */
 #define SETTING_DATA_STORE_SIZE   76 /* .stage.data_store_size */
+#define SETTING_HTTP_DATA_REQUIRED    77 /* .http-beacon.data_required; read by the HTTP channels */
+#define SETTING_BEACON_GATE           78 /* .stage.beacon_gate, 23 bytes - setting_gate_mask */
+#define SETTING_C2_CHUNK_POST_PACKET_SIZE 79 /* .http-post.client_max_post_get_packet */
+#define SETTING_C2_CHUNK_POST_POST_SIZE   80 /* .http-post.client_max_post_post_size */
+#define SETTING_DNS_DOH_ENABLED       81 /* dns-beacon.comm_mode "dns-over-https" */
+#define SETTING_DNS_DOH_VERB          82 /* 1 = GET, anything else POST - the default, and what a missing setting reads as */
+#define SETTING_DNS_DOH_USERAGENT     83
+#define SETTING_DNS_DOH_PROXY_SERVER  84 /* dns-beacon.dns-over-https.doh_proxy_server */
+#define SETTING_DNS_DOH_SERVERS       85 /* https://host[:port]/path */
+#define SETTING_DNS_DOH_ACCEPT        86 /* application/dns-message */
+#define SETTING_DNS_DOH_HEADERS       87 /* not baked here */
+#define SETTING_PROCINJ_DRIP_LOAD     88 /* .process-inject.use_driploading, 0 or 1 */
+#define SETTING_PROCINJ_DRIP_LOAD_DELAY 89 /* .process-inject.dripload_delay */
+#define SETTING_CHECKIN_DELAY         91 /* .checkin_delay (4.13): the first check-in waits this long */
+
+/* Ours. The official table goes on from 91, so our own settings live at
+ * 0x100 and up: settings.cpp maps them to slots behind the official table.
+ * The team server bakes the same numbers (BeaconPayload). */
+#define SETTING_PRIVATE_BASE          0x100
+#define SETTING_BOF_RESOURCE          (SETTING_PRIVATE_BASE + 0) /* .process-inject.bof_res blob → BeaconAddValue("bof_res") */
+#define SETTING_PROCINJ_DRIP_SIZE     (SETTING_PRIVATE_BASE + 1) /* drip-loading chunk size for process injection; 0 = one write */
+#define SETTING_RDLL_DRIP             (SETTING_PRIVATE_BASE + 2) /* twins of the DRIPC201 marker the TS patches into the stage */
+#define SETTING_RDLL_DRIP_DELAY       (SETTING_PRIVATE_BASE + 3) /* (the marker is authoritative - readable before settings init) */
+#define SETTING_UDC2_BOF              (SETTING_PRIVATE_BASE + 4) /* tier-2 item6 (4.12 UDC2): packed BOF (command-100 wire format), */
+#define SETTING_UDC2_LENGTH           (SETTING_PRIVATE_BASE + 5) /* its binary-safe total length (1 = this beacon is UDC2; */
+#define SETTING_UDC2_ENTRY            (SETTING_PRIVATE_BASE + 6) /* the BOF arrives with a data-store task), and the 'go' entry offset */
+#define SETTING_BEACON_GATE_MODE      (SETTING_PRIVATE_BASE + 7) /* bit 1 = the spoofed executor (GATE_MODE_SPOOF) */
+
+/* 4.10 http-beacon data_required: what a 200 with no body at all is, for the
+ * HTTP channels (channel.cpp, channel_winhttp.cpp). With the option on the
+ * team server puts data in every answer - "nothing to do" is an encrypted
+ * empty task - so an empty body is not the team server: -1, and the host
+ * counts as failed. With the option off it is the idle answer: 0. Nothing is
+ * judged by the length of its body any more - the idle answer is decrypted
+ * like any other. */
+#define HTTP_EMPTY_BODY()   (setting_short(SETTING_HTTP_DATA_REQUIRED) != 0 ? -1 : 0)
 
 /* our various funks */
 #define EXIT_FUNK_PROCESS 0
@@ -180,6 +241,9 @@ char *         setting_ptr(int field);
 unsigned int   setting_len(int field);      /* strlen semantics (ASCIIZ settings) */
 void           setting_apply_int(int field, int value); /* live-table write (C-58 gate toggle) */
 unsigned int   setting_length(int field);   /* malloc'd blob size (binary TLV settings) */
+/* setting 78 (stage.beacon_gate) as the per-API bitmask gate_api_enabled
+ * tests: bit i is set when byte i of the blob is non-zero */
+unsigned int   setting_gate_mask(void);
 #ifdef __cplusplus
 }
 #endif
@@ -202,43 +266,9 @@ unsigned int bigger_rand();
 /* debugging! FTW */
 // void dlog(char * fmt, ...);
 
-/* DoH beacon (4.11 parity): dns-beacon comm_mode dns-over-https */
-#define SETTING_DOH_MODE       77
-#define SETTING_DOH_SERVER     78
-#define SETTING_DOH_VERB       79
-#define SETTING_DOH_USERAGENT  80
-#define SETTING_DOH_ACCEPT     81
-#define SETTING_PROCINJ_DRIP_SIZE   82 /* .process-inject.drip_size - 4.12 drip-loading, chunked remote writes */
-#define SETTING_PROCINJ_DRIP_DELAY  83
-/* tier-2 item6 (4.12 UDC2): packed BOF (command-100 wire format), its
- * binary-safe total length, and the 'go' entry offset */
-#define SETTING_UDC2_BOF       87
-#define SETTING_UDC2_LENGTH    88
-#define SETTING_UDC2_ENTRY     89
-
-/* tier-3 item11: 4.13 checkin_delay - push the first check-in out by a
- * profile-set delay (ms) to break process-creation/event correlation */
-#define SETTING_CHECKIN_DELAY  90
-/* tier-3 item11: 4.10 http-beacon data_required_length - the team server
- * pads "nothing to do" 200 responses with exactly this many bytes so a
- * decoy 200-with-no-body responder is distinguishable; the beacon treats
- * a body of exactly this length as idle (channel.cpp/_http_get) */
-#define SETTING_DATA_REQUIRED_LENGTH 91
-/* C-56 (4.11 http shaping): 0 = legacy behavior, non-zero = official caps.
- * 92 caps the POST body (chunks large posts); 94 caps file-download bytes
- * per check-in cycle in the chunked-GET mode (official default 4096). */
-#define SETTING_HTTP_POST_MAX        92
-#define SETTING_HTTP_DL_PACKET       94
-/* C-56 (4.11 DoH): route resolver requests through an HTTP proxy */
-#define SETTING_DOH_PROXY_SERVER     95
-/* C-56 (4.12 rdll drip-loading): informational twins of the DRIPC201
- * marker the TS patches into the stage image for the reflective loader
- * (the marker is authoritative - it is readable before settings init) */
-#define SETTING_RDLL_DRIP            84
-#define SETTING_RDLL_DRIP_DELAY      85
-/* C-58 BeaconGate (4.10): 96 = per-API bitmask, 97 = mode flags (bit0=All) */
-#define SETTING_BEACON_GATE_API      96
-#define SETTING_BEACON_GATE_MODE     97
+/* C-56 (4.11 http shaping): 79 and 80 are 0 = legacy behavior (2MB post
+ * buffer / 4096 download bytes per check-in cycle), non-zero = the caps the
+ * profile asks for. */
 
 /* 4.12 UDC2 (beacon_udc2.cpp) - beacon.h is included before windows.h
  * in some translation units, so spell the return types out */

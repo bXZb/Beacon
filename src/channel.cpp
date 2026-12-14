@@ -278,7 +278,7 @@ void http_put(char * hook, void * buffer, int len, BOOL postNow) {
 	unsigned int flen = 0;
 	/* C-56 (.http-post.client_max_post_post_size): 0 = legacy 2MB cap;
 	 * non-zero = official cap - large posts chunk into more requests */
-	int post_max = setting_int(SETTING_HTTP_POST_MAX);
+	int post_max = setting_int(SETTING_C2_CHUNK_POST_POST_SIZE);
 
 	if (post_max <= 0)
 		post_max = MAX_HTTP_POST;
@@ -385,7 +385,12 @@ int _http_get(char * hook, sessdata * meta, char * buffer, int max) {
 		/*         Assumption: Normal idle response? */
 		// dlog("channel._http_get - zero avail : %d \n", avail);
 		InternetCloseHandle(request);
-		return 0;
+		/* 4.10 http-beacon data_required: with the option on the team server
+		 * puts data in every answer - "nothing to do" is an encrypted empty
+		 * task - so a 200 with no body at all is somebody else's (a web
+		 * filter's bare OK): -1 counts the host as failed. With the option
+		 * off it stays the idle answer. */
+		return HTTP_EMPTY_BODY();
 	}
 
 	/* 现在...下载内容 */
@@ -408,17 +413,6 @@ int _http_get(char * hook, sessdata * meta, char * buffer, int max) {
 		// CS-327: if data exceeds max, it is probably not our team server...
 		// dlog("channel._http_get - Read too much: %d max: %d \n", read, max);
 		return -1;
-	}
-
-	/* 4.10 data_required_length: the team server pads idle 200 responses
-	 * with exactly this many bytes; a body of exactly that length is the
-	 * "nothing to do" answer and must skip the recover transform */
-	{
-		unsigned int nodata = setting_int(SETTING_DATA_REQUIRED_LENGTH);
-		if (nodata > 0 && read == nodata) {
-			InternetCloseHandle(request);
-			return 0;
-		}
 	}
 
 	InternetCloseHandle(request);

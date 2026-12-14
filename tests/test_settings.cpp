@@ -12,6 +12,8 @@
 #include <string.h>
 #include "../src/lit.h"   /* XLIT_MUL / XLIT_ADD：密钥流的步进 */
 #include "beacon.h"   /* setting_short/int/ptr 声明 */
+#include "beacon_gate.h"   /* GATE_API_*: the order of setting 78's bytes */
+#include "settings_blob.h"   /* settings_bake: a block for settings_init */
 
 /* settings.cpp 中的全局补丁区（外部链接，测试直接注入） */
 extern char myargs[];
@@ -127,4 +129,118 @@ TEST(settings_block_is_not_the_stock_encoding_any_more) {
 	CHECK(setting_short(1) != 0x0102);
 	CHECK(setting_ptr(3) == NULL || strcmp(setting_ptr(3), "test-string") != 0);
 	free(blob);
+}
+
+/* ---- settings 74 and up: the official numbers, and ours at 0x100 (beacon.h) ---- */
+
+/* 4.10 http-beacon data_required is setting 77, a SHORT: on, a 200 with no
+ * body at all is not the team server (-1 - the host counts as failed); off,
+ * it is the idle answer (0). The length of a body decides nothing any more. */
+TEST(settings_http_data_required_is_the_switch_of_an_empty_body) {
+	unsigned char tlv[16];
+
+	settings_bake_empty();
+	CHECK(HTTP_EMPTY_BODY() == 0);
+
+	put_u16(tlv, 77); put_u16(tlv + 2, 1); put_u16(tlv + 4, 2); put_u16(tlv + 6, 1);
+	settings_bake(tlv, 8);
+	CHECK(HTTP_EMPTY_BODY() == -1);
+
+	/* any value but 0 is on */
+	put_u16(tlv + 6, 2);
+	settings_bake(tlv, 8);
+	CHECK(HTTP_EMPTY_BODY() == -1);
+
+	/* the type is part of the number: an INT in 77 is not the switch */
+	put_u16(tlv, SETTING_HTTP_DATA_REQUIRED); put_u16(tlv + 2, 2); put_u16(tlv + 4, 4); put_u32(tlv + 6, 1);
+	settings_bake(tlv, 10);
+	CHECK(HTTP_EMPTY_BODY() == 0);
+}
+
+/* The official table is 1..127. Ours starts at 0x100, and the same
+ * accessors read both: an index of ours is a slot behind the official table
+ * and shows up at no official index. An index that is neither is skipped -
+ * and what follows it in the block is still read. */
+TEST(settings_private_range_reads_like_the_official_table) {
+	unsigned char tlv[128];
+	unsigned char * p = tlv;
+
+	memset(tlv, 0, sizeof(tlv));
+	put_u16(p, SETTING_CHECKIN_DELAY);    put_u16(p + 2, 2); put_u16(p + 4, 4); put_u32(p + 6, 0x11223344u); p += 10;
+	put_u16(p, SETTING_BOF_RESOURCE);     put_u16(p + 2, 3); put_u16(p + 4, 4); memcpy(p + 6, "bof", 4); p += 10;
+	put_u16(p, SETTING_UDC2_LENGTH);      put_u16(p + 2, 2); put_u16(p + 4, 4); put_u32(p + 6, 1); p += 10;
+	/* past the end of ours (16 slots: settings.cpp SETTING_PRIVATE_COUNT) */
+	put_u16(p, SETTING_PRIVATE_BASE + 16); put_u16(p + 2, 2); put_u16(p + 4, 4); put_u32(p + 6, 7); p += 10;
+	/* and after that, one more of ours */
+	put_u16(p, SETTING_PROCINJ_DRIP_SIZE); put_u16(p + 2, 2); put_u16(p + 4, 4); put_u32(p + 6, 4096); p += 10;
+	settings_bake(tlv, (int)(p - tlv));
+
+	CHECK(setting_int(91) == 0x11223344u);
+	CHECK(setting_int(SETTING_CHECKIN_DELAY) == 0x11223344u);
+	CHECK(setting_int(SETTING_UDC2_LENGTH) == 1);
+	CHECK(setting_ptr(SETTING_BOF_RESOURCE) != NULL && strcmp(setting_ptr(SETTING_BOF_RESOURCE), "bof") == 0);
+	CHECK(setting_length(SETTING_BOF_RESOURCE) == 4);
+	CHECK(setting_int(SETTING_PROCINJ_DRIP_SIZE) == 4096);
+	/* the index past ours was skipped */
+	CHECK(setting_int(SETTING_PRIVATE_BASE + 16) == 0);
+	/* ours sit at no official index: 74 (the official masked watermark, never
+	 * baked here) and 92 (in no official table) are free */
+	CHECK(setting_int(74) == 0 && setting_ptr(74) == NULL);
+	CHECK(setting_int(92) == 0 && setting_ptr(92) == NULL);
+	CHECK(setting_int(0) == 0 && setting_ptr(0) == NULL);
+	/* an index that is no setting at all reads as unset, not out of bounds */
+	CHECK(setting_int(-1) == 0 && setting_ptr(-1) == NULL);
+	CHECK(setting_int(0x7fff) == 0 && setting_ptr(0x7fff) == NULL);
+}
+
+/* setting 78 (stage.beacon_gate) is one byte per API the profile gates, in
+ * the order of GATE_API_* (the sleepmask kit's WinApi enum). */
+TEST(settings_gate_mask_is_the_official_beacon_gate_blob) {
+	unsigned char tlv[6 + 32];
+	unsigned char options[GATE_API_COUNT];
+
+	CHECK(GATE_API_COUNT == 23);
+
+	memset(options, 0, sizeof(options));
+	options[GATE_API_VIRTUALALLOC] = 1;
+	options[GATE_API_EXITTHREAD] = 1;
+	memset(tlv, 0, sizeof(tlv));
+	put_u16(tlv, SETTING_BEACON_GATE); put_u16(tlv + 2, 3); put_u16(tlv + 4, GATE_API_COUNT);
+	memcpy(tlv + 6, options, GATE_API_COUNT);
+	settings_bake(tlv, 6 + GATE_API_COUNT);
+	CHECK(setting_gate_mask() == ((1u << GATE_API_VIRTUALALLOC) | (1u << GATE_API_EXITTHREAD)));
+
+	/* every byte on is all 23 bits */
+	memset(options, 1, sizeof(options));
+	memcpy(tlv + 6, options, GATE_API_COUNT);
+	settings_bake(tlv, 6 + GATE_API_COUNT);
+	CHECK(setting_gate_mask() == (1u << GATE_API_COUNT) - 1);
+
+	/* the bytes are flags, not counters: 2 counts the same as 1 */
+	memset(options, 0, sizeof(options));
+	options[GATE_API_INTERNETOPENA] = 2;
+	memcpy(tlv + 6, options, GATE_API_COUNT);
+	settings_bake(tlv, 6 + GATE_API_COUNT);
+	CHECK(setting_gate_mask() == 1u);
+
+	/* all zeroes gate nothing */
+	memset(tlv + 6, 0, GATE_API_COUNT);
+	settings_bake(tlv, 6 + GATE_API_COUNT);
+	CHECK(setting_gate_mask() == 0);
+
+	/* a short blob is read to its end */
+	memset(tlv, 0, sizeof(tlv));
+	put_u16(tlv, SETTING_BEACON_GATE); put_u16(tlv + 2, 3); put_u16(tlv + 4, 3);
+	tlv[6] = 1; tlv[7] = 0; tlv[8] = 1;
+	settings_bake(tlv, 9);
+	CHECK(setting_gate_mask() == 0x5);
+
+	/* the type is part of the number: an INT in 78 is not the blob */
+	put_u16(tlv, SETTING_BEACON_GATE); put_u16(tlv + 2, 2); put_u16(tlv + 4, 4); put_u32(tlv + 6, 0x7fffffff);
+	settings_bake(tlv, 10);
+	CHECK(setting_gate_mask() == 0);
+
+	/* nothing baked */
+	settings_bake_empty();
+	CHECK(setting_gate_mask() == 0);
 }

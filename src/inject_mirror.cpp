@@ -95,7 +95,7 @@ char * remote_mirror_data_virtualallocex(HANDLE hProcess, DWORD pid, char * buff
 		/* 4.12 drip-loading: write in configured chunks with a delay to break
 		 * allocate/write/execute event correlation (size 0 = single write) */
 		DWORD drip = setting_int(SETTING_PROCINJ_DRIP_SIZE);
-		DWORD delay = setting_int(SETTING_PROCINJ_DRIP_DELAY);
+		DWORD delay = setting_int(SETTING_PROCINJ_DRIP_LOAD_DELAY);
 		while (total < length) {
 			int chunk = length - total;
 			if (drip > 0 && chunk > (int)drip) {

@@ -35,11 +35,13 @@ enum {
 	GATE_API_COUNT
 };
 
-/* setting 96 = per-API bitmask, one bit per enum value; 97 = mode flags.
- * The TS builds the same value (BeaconPayload.setupBeaconGate). */
+/* setting 78 (stage.beacon_gate) is one byte per API above, 0 or 1 - the
+ * official format, in this enum's order. The TS writes it from the
+ * profile's block (BeaconPayload.setupBeaconGate; "All" is every byte 1)
+ * and setting_gate_mask (settings.cpp) turns it into the bitmask tested
+ * with GATE_BIT. SETTING_BEACON_GATE_MODE (ours) carries the flags:
+ * GATE_MODE_SPOOF (bit 1) opts into the spoofed executor. */
 #define GATE_BIT(api)            (1u << (api))
-#define GATE_MODE_ALL            (1u << 0)
-/* GATE_MODE_SPOOF (bit1): opt-in switch for the spoofed executor. */
 #define GATE_MODE_SPOOF          (1u << 1)
 
 #define MAX_BEACON_GATE_ARGUMENTS 10

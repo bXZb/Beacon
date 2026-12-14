@@ -224,7 +224,7 @@ void http_put(char * hook, void * buffer, int len, BOOL postNow) {
 	unsigned int flen = 0;
 	/* C-56 (.http-post.client_max_post_post_size): 0 = legacy 2MB buffer
 	 * cap; non-zero = official cap - large posts chunk into more requests */
-	int post_max = setting_int(SETTING_HTTP_POST_MAX);
+	int post_max = setting_int(SETTING_C2_CHUNK_POST_POST_SIZE);
 
 	if (post_max <= 0)
 		post_max = MAX_HTTP_POST;
@@ -295,7 +295,8 @@ int _http_get(char * hook, sessdata * meta, char * buffer, int max) {
 	}
 	if (avail == 0) {
 		WinHttpCloseHandle(request);
-		return 0;
+		/* 4.10 data_required: see HTTP_EMPTY_BODY (beacon.h) */
+		return HTTP_EMPTY_BODY();
 	}
 
 	while (read < (unsigned int)max) {
@@ -311,17 +312,6 @@ int _http_get(char * hook, sessdata * meta, char * buffer, int max) {
 	if (read >= (unsigned int)max) {
 		WinHttpCloseHandle(request);
 		return -1;
-	}
-
-	/* 4.10 data_required_length: the team server pads idle 200 responses
-	 * with exactly this many bytes; a body of exactly that length is the
-	 * "nothing to do" answer and must skip the recover transform */
-	{
-		unsigned int nodata = setting_int(SETTING_DATA_REQUIRED_LENGTH);
-		if (nodata > 0 && read == nodata) {
-			WinHttpCloseHandle(request);
-			return 0;
-		}
 	}
 
 	WinHttpCloseHandle(request);

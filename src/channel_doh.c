@@ -9,14 +9,15 @@
  * to a DoH resolver, which forwards to the authoritative server - our team
  * server. The TS side is unchanged.
  *
- * Configuration rides the existing settings blob:
- *   SETTING_DOH_MODE      77  short  0/1 (profile: dns-beacon.comm_mode
- *                                      "dns-over-https")
- *   SETTING_DOH_SERVER    78  string https://host[:port]/dns-query
- *   SETTING_DOH_VERB      79  string POST (default) or GET (?dns=<base64url>,
- *                                      RFC 8484 section 4.1)
- *   SETTING_DOH_USERAGENT 80  string
- *   SETTING_DOH_ACCEPT    81  string application/dns-message
+ * Configuration rides the existing settings blob (official numbers, 4.11):
+ *   SETTING_DNS_DOH_ENABLED      81  short  0/1 (profile: dns-beacon.comm_mode
+ *                                           "dns-over-https")
+ *   SETTING_DNS_DOH_SERVERS      85  string https://host[:port]/dns-query
+ *   SETTING_DNS_DOH_VERB         82  short  1 = GET (?dns=<base64url>, RFC 8484
+ *                                           section 4.1), else POST
+ *   SETTING_DNS_DOH_USERAGENT    83  string
+ *   SETTING_DNS_DOH_ACCEPT       86  string application/dns-message
+ *   SETTING_DNS_DOH_PROXY_SERVER 84  string, empty = direct
  *
  * Self-signed lab resolvers: the request ignores unknown-CA / CN / date
  * cert errors (production resolvers present valid certificates anyway).
@@ -46,7 +47,7 @@ static char doh_path[256];
 static BOOL doh_init(void) {
 	char url[512];
 	char * p, * slash;
-	char * server = setting_ptr(SETTING_DOH_SERVER);
+	char * server = setting_ptr(SETTING_DNS_DOH_SERVERS);
 
 	if (doh_ready_checked) {
 		KD("doh init cached ready=", (long)doh_ready);
@@ -142,7 +143,7 @@ static BOOL doh_wininet(void) {
 }
 
 BOOL doh_enabled(void) {
-	if (setting_short(SETTING_DOH_MODE) == 0)
+	if (setting_short(SETTING_DNS_DOH_ENABLED) == 0)
 		return FALSE;
 	return doh_init();
 }
@@ -250,9 +251,9 @@ static int doh_base64url(const unsigned char * in, int inlen, char * out, int ou
 static int doh_exchange(unsigned char * query, int qlen,
                         unsigned char * resp, int rmax) {
 	HINTERNET session = NULL, connect = NULL, request = NULL;
-	char * verb = setting_ptr(SETTING_DOH_VERB);
-	char * ua = setting_ptr(SETTING_DOH_USERAGENT);
-	char * accept = setting_ptr(SETTING_DOH_ACCEPT);
+	const char * verb = setting_short(SETTING_DNS_DOH_VERB) == 1 ? "GET" : "POST";
+	char * ua = setting_ptr(SETTING_DNS_DOH_USERAGENT);
+	char * accept = setting_ptr(SETTING_DNS_DOH_ACCEPT);
 	const char * acceptTypes[2];
 	char headers[512];
 	/* RFC 8484 GET carries the whole RFC 1035 message in ?dns=<base64url>;
@@ -274,8 +275,6 @@ static int doh_exchange(unsigned char * query, int qlen,
 		return -1;
 	}
 
-	if (strlen(verb) == 0)
-		verb = "POST";
 	if (strlen(ua) == 0)
 		ua = "Mozilla/5.0 (compatible)";
 	if (strlen(accept) == 0)
@@ -283,10 +282,10 @@ static int doh_exchange(unsigned char * query, int qlen,
 	acceptTypes[0] = accept;
 	acceptTypes[1] = NULL;
 
-	/* GET mode: verb starts with 'G' (profile doh_verb "GET") - RFC 8484
-	 * section 4.1: the DNS message is the base64url-encoded `dns` query
-	 * parameter and the request carries no body. */
-	if (verb[0] == 'G' || verb[0] == 'g') {
+	/* GET (profile doh_verb "GET") - RFC 8484 section 4.1: the DNS message is
+	 * the base64url-encoded `dns` query parameter and the request carries no
+	 * body. */
+	if (verb[0] == 'G') {
 		int blen = doh_base64url(query, qlen, b64, (int)sizeof(b64));
 		if (blen <= 0) {
 			KD("doh exch base64url fail", 0x7fffffff);
@@ -296,7 +295,6 @@ static int doh_exchange(unsigned char * query, int qlen,
 		          doh_path, (strchr(doh_path, '?') != NULL) ? "&" : "?", b64);
 		path = pathbuf;
 		use_get = 1;
-		verb = "GET";
 	}
 
 	if (doh_secure)
@@ -308,8 +306,8 @@ static int doh_exchange(unsigned char * query, int qlen,
 	 * resolver requests through an HTTP proxy when configured (official 4.11);
 	 * empty = direct (previous behavior). */
 	{
-		char * doh_proxy = (char *)setting_ptr(SETTING_DOH_PROXY_SERVER);
-		int    doh_proxy_len = setting_len(SETTING_DOH_PROXY_SERVER);
+		char * doh_proxy = (char *)setting_ptr(SETTING_DNS_DOH_PROXY_SERVER);
+		int    doh_proxy_len = setting_len(SETTING_DNS_DOH_PROXY_SERVER);
 
 		if (doh_proxy != NULL && doh_proxy_len > 0 && doh_proxy[0] != 0) {
 			session = WI.InternetOpenA(ua, INTERNET_OPEN_TYPE_PROXY, doh_proxy, NULL, 0);

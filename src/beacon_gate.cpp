@@ -131,7 +131,7 @@ static int           g_gate_mask_off; /* BeaconDisableBeaconGateMasking() */
 static int g_gate_snap;
 static int g_gate_snap_api, g_gate_snap_mode, g_gate_snap_nook, g_gate_snap_sleep;
 
-static int gs_api(void)   { return g_gate_snap ? g_gate_snap_api    : setting_int(SETTING_BEACON_GATE_API); }
+static int gs_api(void)   { return g_gate_snap ? g_gate_snap_api    : (int)setting_gate_mask(); }
 static int gs_mode(void)  { return g_gate_snap ? g_gate_snap_mode   : setting_int(SETTING_BEACON_GATE_MODE); }
 static int gs_nook(void)  { return g_gate_snap ? g_gate_snap_nook   : setting_int(SETTING_GARGLE_NOOK); }
 static int gs_sleep(void) { return g_gate_snap ? g_gate_snap_sleep  : setting_int(SETTING_SLEEPTIME); }
@@ -140,7 +140,7 @@ void gate_exit_snapshot(void)
 {
 	if (g_gate_snap)
 		return;
-	g_gate_snap_api   = setting_int(SETTING_BEACON_GATE_API);
+	g_gate_snap_api   = (int)setting_gate_mask();
 	g_gate_snap_mode  = setting_int(SETTING_BEACON_GATE_MODE);
 	g_gate_snap_nook  = setting_int(SETTING_GARGLE_NOOK);
 	g_gate_snap_sleep = setting_int(SETTING_SLEEPTIME);
@@ -155,9 +155,7 @@ void gate_exit_snapshot(void)
 
 int gate_enabled(void)
 {
-	return g_gate_off == 0
-	    && (gs_api() != 0
-	    || gs_mode() != 0);
+	return g_gate_off == 0 && gs_api() != 0;
 }
 
 int gate_api_enabled(int api)
@@ -166,10 +164,10 @@ int gate_api_enabled(int api)
 	(void)api;
 	return 0; /* the executors are x64 only; the wrappers stay the plain API */
 #else
+	if (api < 0 || api >= GATE_API_COUNT)
+		return 0;
 	if (!gate_enabled())
 		return 0;
-	if (gs_mode() & GATE_MODE_ALL)
-		return 1;
 	return (gs_api() & GATE_BIT(api)) != 0;
 #endif
 }
@@ -441,7 +439,7 @@ unsigned long long gate_dispatch(FUNCTION_CALL * fc)
 		GATE_SPOOFCTX ctx;
 		int i;
 
-		/* the spoofed executor is opt-in (setting 97 bit 1); init failure
+		/* the spoofed executor is opt-in (SETTING_BEACON_GATE_MODE bit 1); init failure
 		 * degrades to the next executor */
 		if (g_gate_spoof_ready == 0 && (gs_mode() & GATE_MODE_SPOOF))
 			gate_init_spoof();
