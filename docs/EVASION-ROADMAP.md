@@ -1600,7 +1600,7 @@ beacon 一个字节没动（还是 `5765fd3`）；beacon 仓多了 `shells/`，�
 320 KB，这条路上交付的还是官方的字节。用户的话：“自研 staged EXE/DLL 小壳 解掉 1,036 的墙
 和 320 KB 的文件”。
 
-**做法**（契约、三种入口、错误码在 `_components/shells/README.md`；TS 侧在 TS 仓账本“批次 B”一节）：
+**做法**（契约、三种入口、错误码在 `_components/shells/` 里的 README；TS 侧在 TS 仓账本“批次 B”一节）：
 
 - 一份 `shell.c` 出 **24 个壳**：EXE / 服务 EXE / DLL × x86 / x64 × 四个种子。带真实导入表
   （kernel32，服务壳加 advapi32），入口是自己的，不跑 CRT；每个 3.5–6 KB，MSVC 链接。
@@ -1686,4 +1686,4 @@ jar 里都是常量 false，这个分支走不到——修的是写错的分支�
   阈值改掉之后同一个 jar 上单独重跑。同类还有 `tsboot_run/doh_live.py` 和
   `ci_all_sleeves.py`（改了没跑，原因在 TS 账本那一节）。
 
-**2026-12-12 去向（2026-12-13 补注）**：这一节做的 24 个小壳不再出货。EXE / 服务 EXE / DLL 的导出全部改由官方 Arsenal Kit 给出，jar 里没有任何壳；TS 侧的 `shells/` 包和 `resources/shells/` 已删（TS `ead2e3d`）。壳的源码 2026-12-16 移出本仓（本机 `_components/shells/`），CI 不再构建。详见 TS 仓 `docs/OFFICIAL-COMPAT-LEDGER.md` 的“官方 Arsenal Kit 接管”一节，以及 `_components/shells/README.md` 顶部的说明。
+**2026-12-12 去向（2026-12-13 补注）**：这一节做的 24 个小壳不再出货。EXE / 服务 EXE / DLL 的导出全部改由官方 Arsenal Kit 给出，jar 里没有任何壳；TS 侧的 `shells/` 包和 `resources/shells/` 已删（TS `ead2e3d`）。壳的源码 2026-12-16 移出本仓（本机 `_components/shells/`），CI 不再构建。详见 TS 仓 `docs/OFFICIAL-COMPAT-LEDGER.md` 的“官方 Arsenal Kit 接管”一节，以及 `_components/shells/` 里的 README 顶部的说明。
