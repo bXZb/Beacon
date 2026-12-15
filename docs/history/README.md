@@ -26,3 +26,9 @@
 | `r1_report.md` | 第 1 轮：命令逐条对照和 SOCKS 的实测报告 |
 | `r2_report.md` | 第 2 轮：Headless 误停后恢复的续测 |
 | `r3_report.md` | 第 3 轮：Host Profiles、生成期 syscall、sleep_mask 打开 |
+
+## 2026-12-16 归档
+
+- `EVASION-ROADMAP-full.md` — 原 `../EVASION-ROADMAP.md` 完整原文（按时间追加的战史；现行摘要版在上一级）。
+- `MATRIX-2026-10.md` — 原 `../MATRIX.md` 完整原文。
+- `LIVE-OPS-old-2026-09.md` — 原 `../LIVE-OPS.md` 的 2026-09 旧台子部分。
