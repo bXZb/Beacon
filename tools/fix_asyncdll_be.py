@@ -1,6 +1,6 @@
 from pathlib import Path
 
-p = Path(r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools\asyncbof\asyncdll.cpp")
+p = Path(r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ours\beacon\tools\asyncbof\asyncdll.cpp")
 t = p.read_bytes()
 
 # dp_int must be BIG-ENDIAN (CommandBuilder.addInteger = ByteBuffer default BE;

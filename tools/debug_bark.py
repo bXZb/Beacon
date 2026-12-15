@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """debug_bark.py - find why the dispatch-tail pattern doesn't match."""
-P = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\src\inject.cpp"
+P = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ours\beacon\src\inject.cpp"
 s = open(P, "rb").read()
 print("file len:", len(s))
 for probe, name in [

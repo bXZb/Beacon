@@ -17,7 +17,7 @@ I despise the behavior of certain individuals who have been shamelessly profitin
 ### The repository today
 
 - **What it is.** A C++ Beacon that started from the 4.9.1 source tree and has since been reworked into a line of its own, kept aligned with what the official 4.10 to 4.13 releases do. The item-by-item status is kept in the team server repository (`docs/ALIGN-4.13-PLAN.md` and `docs/OFFICIAL-COMPAT-LEDGER.md` over there).
-- **Branches.** `main` is the only line of development and every push goes to it. `cmake` is the LLVM / obfuscation line. The local working copy is `cobaltstrike\beacon` (it sat in a directory called `feat-post-4.9.1` until 2026-12-13).
+- **Branches.** `main` is the only line of development and every push goes to it. `cmake` is the LLVM / obfuscation line. The local working copy is `cobaltstrike-ours\beacon` (it sat in a directory called `feat-post-4.9.1` until 2026-12-13; the folder above it was called `cobaltstrike` until 2026-12-15).
 - **What is in the tree.**
 
   | Path | What is in it |
@@ -86,7 +86,7 @@ This is dedicated to both red and blue teams.
 ### 仓库现状
 
 - **它是什么。** 一个 C++ Beacon：从 4.9.1 的源码树起步，此后改成了自主的一条线，持续对齐官方 4.10 到 4.13 的行为。逐项的状态记在团队服务器那个仓里（那边的 `docs/ALIGN-4.13-PLAN.md` 和 `docs/OFFICIAL-COMPAT-LEDGER.md`）。
-- **分支。** `main` 是唯一的开发线，推送一律推它。`cmake` 是 LLVM / 混淆那条研制线。本地的工作副本在 `cobaltstrike\beacon`（2026-12-13 之前在名叫 `feat-post-4.9.1` 的目录里）。
+- **分支。** `main` 是唯一的开发线，推送一律推它。`cmake` 是 LLVM / 混淆那条研制线。本地的工作副本在 `cobaltstrike-ours\beacon`（2026-12-13 之前在名叫 `feat-post-4.9.1` 的目录里；它的上一级目录在 2026-12-15 之前叫 `cobaltstrike`）。
 - **目录里有什么。**
 
   | 路径 | 内容 |

@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-p = Path(r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools\asyncbof\asyncdll.cpp")
+p = Path(r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ours\beacon\tools\asyncbof\asyncdll.cpp")
 t = p.read_bytes()
 
 # fix every eclog("...\n...") where \n became a real newline inside the literal.

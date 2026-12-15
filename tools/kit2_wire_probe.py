@@ -17,7 +17,7 @@ GATE = r"C:\Users\Public\kit2_go.txt"
 if os.path.exists(GATE):
     os.remove(GATE)
 
-sys.path.insert(0, r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools")
+sys.path.insert(0, r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ours\beacon\tools")
 import kit_local_harness2 as H
 
 WIRE = H.FULL + struct.pack(">i", 0)
@@ -50,7 +50,7 @@ child_src = (
     "import ctypes, struct, sys, time, os\n"
     "from ctypes import wintypes\n"
     "CTRL = sys.argv[1]; OUT = sys.argv[2]\n"
-    "sys.path.insert(0, r'C:\\Users\\Administrator\\Desktop\\cobaltstrike\\cobaltstrike\\beacon\\tools')\n"
+    "sys.path.insert(0, r'C:\\Users\\Administrator\\Desktop\\cobaltstrike\\cobaltstrike-ours\\beacon\\tools')\n"
     "import kit2_wire_probe as W\n"
     "k32 = ctypes.windll.kernel32\n"
     "k32.VirtualAlloc.restype = ctypes.c_void_p\n"

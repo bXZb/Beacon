@@ -11,7 +11,7 @@ import sys
 import time
 from ctypes import wintypes
 
-sys.path.insert(0, r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools")
+sys.path.insert(0, r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ours\beacon\tools")
 import kit_local_harness2 as H
 
 STAMP = str(int(time.time()))
@@ -51,7 +51,7 @@ if __name__ == "__main__":
     child_src = (
         "import ctypes, struct, sys, time, os\n"
         "from ctypes import wintypes\n"
-        "sys.path.insert(0, r'C:\\Users\\Administrator\\Desktop\\cobaltstrike\\cobaltstrike\\beacon\\tools')\n"
+        "sys.path.insert(0, r'C:\\Users\\Administrator\\Desktop\\cobaltstrike\\cobaltstrike-ours\\beacon\\tools')\n"
         "import kit_local_harness2 as H\n"
         "CTRL = sys.argv[1]; OUT = sys.argv[2]\n"
         "import os as _os\n"

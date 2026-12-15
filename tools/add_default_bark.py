@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """add_default_bark.py - inject dispatch: unknown technique opcodes bark
 loudly (post_error 0x5f) instead of silently skipping (C-26). File is CRLF."""
-P = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\src\inject.cpp"
+P = r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ours\beacon\src\inject.cpp"
 s = open(P, "rb").read()
 old = (b"\t\t\t\tbreak;\r\n\t\t}\r\n\t}\r\n\r\n\treturn FALSE;\r\n}")
 n = s.count(old)

