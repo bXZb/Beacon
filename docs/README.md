@@ -21,9 +21,7 @@
 |---|---|
 | `../README.MD` | 入口：仓库现状、分支、目录、构建、交付链、依赖 |
 | `../stagers/README.md` | 自研 stager 的规格和实测 |
-| `../shells/README.md` | 自研 staged 小壳的规格和实测。2026-12-12 起只留源码，不再出货 |
 | `../lib/VERSIONS.md` | 预编译依赖库的版本和验收记录 |
-| `../thirdparty/README.md` | 精简重编 LibTomCrypt / LibTomMath 的配方 |
 | `../evasion-lab/EVASION-BASELINE.md` | 规避研究 Phase 0 的基线扫描记录（2026-10） |
 
 ## 改文档之前
@@ -41,8 +39,8 @@
   | `EVASION-ROADMAP.md` | `src/syscalls.cpp`、`src/syscalls.h`、`src/sleepmask_bofwin.cpp`、`udrl/ReflectiveLoader.c`、`tests/test_syscalls.cpp`、`tests/test_bofwin.cpp`。它们引的是 §13.2、§13.6、§13.11、§14 这些节号 |
   | `INJECTION-412.md` | `src/earlycascade.cpp`、`src/inject.h`、`src/inject_tier2.cpp` |
   | `SLEEP-MASK-FEEDBACK.md` | `src/boff.cpp`、`src/gargleint.cpp` |
-  | `../stagers/README.md`、`../shells/README.md` | `.github/workflows/build.yml` |
-  | `../lib/VERSIONS.md` | `common.props`、`tests/test_keygen.cpp`、`thirdparty/` |
+  | `../stagers/README.md` | `.github/workflows/build.yml` |
+  | `../lib/VERSIONS.md` | `common.props`、`tests/test_keygen.cpp` |
 
 - **挪一份文档之前，在两个仓库里按文件名搜一遍。** beacon 的源码和文档也引用 TS 仓的文档（`TIER2-BATTLE.md`、`TIER3-BATTLE.md`、`OFFICIAL-COMPAT-LEDGER.md`）。
 - 交付链变了，改 `LIVE-OPS.md` 的 §0；战役的结论照旧往 `EVASION-ROADMAP.md` 后面追加节，不改前面的节。

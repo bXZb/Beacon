@@ -5,7 +5,7 @@
   （在 Developer Command Prompt 下运行，或先由 CI 的 msvc-dev-cmd 建立）。
 #>
 param(
-    # 链接的库目录：默认 vendored 库；重编库验收传 thirdparty\out
+    # 链接的库目录：默认 vendored 库；重编库验收传 _components\thirdparty\out
     [string]$LibDir = 'lib',
     # 追加的预处理定义（如 BEACON_TEST_ENABLE_KEYGEN，重编库验收时打开）
     [string[]]$ExtraDefines = @()

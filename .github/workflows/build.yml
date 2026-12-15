@@ -329,7 +329,7 @@ jobs:
   # BEACON_RDLL_GENERATE hook gets, so the job checks it against that
   # extraction's contract instead of only compiling it.
   udrl:
-    name: udrl ${{ matrix.arch }} (reflective loader, stagers, shells)
+    name: udrl ${{ matrix.arch }} (reflective loader, stagers)
     runs-on: windows-2022
     strategy:
       fail-fast: false
@@ -422,30 +422,6 @@ jobs:
             "| $n | $((Get-Item (Join-Path 'udrl\_build\stagers' $n)).Length) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           }
 
-      # 2026-12-08: our staged EXE, service EXE and DLL (shells/README.md) -
-      # what the official small templates were for (artifact32.exe,
-      # artifact64.exe, the two service ones and the two DLLs). Their payload
-      # room is 1,036 bytes, the stagers of ours are 1.5-2 KB, so every staged
-      # file of ours went into one of the 310 KB ones. One source
-      # (shells/shell.c) per kind, architecture and seed, linked to a small PE
-      # by build.py - red on anything that would make a shell unusable or
-      # recognisable by its constants alone. The team server writes the payload
-      # behind the image, with a 28-byte record at the end of the file. Built
-      # before the upload, into the same artifact as the stagers: an artifact
-      # is immutable in a job, and a second upload of its name is a 409 (run
-      # 48235605921's x64 leg had all twelve shells and lost them there).
-      - name: Build shells (${{ matrix.arch }})
-        shell: pwsh
-        run: |
-          python shells/build.py --arch ${{ matrix.arch }} --out udrl\_build\shells --toolchain msvc
-          if ($LASTEXITCODE -ne 0) { throw "shells build failed" }
-          "| shell | bytes |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          "|---|---|" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          Get-Content udrl\_build\shells\manifest.txt | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
-            $n = $_.Split("`t")[0]
-            "| $n | $((Get-Item (Join-Path 'udrl\_build\shells' $n)).Length) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          }
-
       # Uploaded before the self-tests, not after them: when a test is red the
       # blobs and the assembly listings (cl /Fa) are what the fault is read
       # in. An artifact of a run whose job failed carries blobs nobody has
@@ -461,9 +437,6 @@ jobs:
             udrl\_build\stagers\*.bin
             udrl\_build\stagers\manifest.txt
             udrl\_build\stagers\_work\*\core.asm
-            udrl\_build\shells\*.bin
-            udrl\_build\shells\manifest.txt
-            udrl\_build\shells\_work\*\shell.asm
 
       # Every blob is run for real: into a notepad of its bitness, against
       # something of the test's own on 127.0.0.1 (an HTTP / HTTPS mock; for the
@@ -481,141 +454,6 @@ jobs:
           python stagers/selftest.py --arch ${{ matrix.arch }} --dir udrl\_build\stagers
           if ($LASTEXITCODE -ne 0) { throw "stagers self-test failed" }
 
-      # Every shell is run for real: each one with the stagers' self-test stage
-      # behind it (three sizes), the DLL through shlhost.exe (host.c - rundll32
-      # ends with 0 whatever the entry returned), and the cases that must end
-      # with the shell's own code and not with a sum: another magic, another
-      # kind, a length the file does not carry, a changed byte, nothing behind
-      # the image. A shell that is built and not run is a shell whose record
-      # check, codec or way into the payload nobody has seen work on this
-      # compiler - the first zig build of the service exe returned into a
-      # saved register's slot on x86 and only the run showed it (shells/README.md).
-      - name: Self-test shells (${{ matrix.arch }})
-        shell: pwsh
-        run: |
-          python shells/selftest.py --arch ${{ matrix.arch }} --dir udrl\_build\shells
-          if ($LASTEXITCODE -ne 0) { throw "shells self-test failed" }
-
-  covertvpn-v2:
-    name: Covert VPN v2 (NDIS 6, direct I/O)
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup MSVC (x64)
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      # Covert VPN v2: self-contained DLL with embedded NDIS 6 driver.
-      # The npcap.sys (82KB, WHQL-signed, NDIS 6 LWF, Win7-11) is compiled
-      # into the DLL's resource section via .rc + rc.exe — vpn_ensure_driver()
-      # extracts it with FindResourceA("NPF_V2_DRIVER", RT_RCDATA), writes to
-      # system32\drivers\, and installs via SCM. Fully self-contained.
-      - name: Compile covertvpn_v2.dll (self-contained with embedded NDIS 6 driver)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path covertvpn-v2\_build | Out-Null
-          & cl /nologo /W3 /O2 /GS- /MT /LD `
-            /Fe:covertvpn-v2\_build\covertvpn_v2.dll `
-            /Fo:covertvpn-v2\_build\covertvpn.obj `
-            covertvpn-v2\covertvpn.c `
-            /link /DEF:covertvpn-v2\covertvpn.def `
-            kernel32.lib advapi32.lib ws2_32.lib iphlpapi.lib wininet.lib bcrypt.lib user32.lib
-          if ($LASTEXITCODE -ne 0) { throw "covertvpn_v2 build failed" }
-          $dll = Get-Item covertvpn-v2\_build\covertvpn_v2.dll
-          $size = $dll.Length
-          "covertvpn_v2 = $size bytes (self-contained: code + embedded NDIS 6 driver)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          Write-Host "covertvpn_v2.dll = $size bytes"
-          Write-Host "  (includes $(Get-Item covertvpn-v2\driver\npcap.sys).Length) bytes embedded npcap.sys driver"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: covertvpn-v2
-          path: covertvpn-v2\_build\covertvpn_v2.dll
-
-  ndisprot-driver:
-    name: NDIS 6 Protocol Driver (L2, SCM-installable)
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup MSVC + WDK (x64)
-        shell: pwsh
-        run: |
-          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vsPath -Arch amd64 -SkipAutomaticLocation
-
-          # Find SDK version directory that has km\ndis.h (filter out 'wdf' etc)
-          $sdkRoot = "C:\Program Files (x86)\Windows Kits\10"
-          $incDirs = Get-ChildItem "$sdkRoot\Include" -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' }
-          $latestSdk = ($incDirs | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1).Name
-          Write-Host "SDK Version: $latestSdk"
-          Write-Host "KM path: $sdkRoot\Include\$latestSdk\km"
-          if (Test-Path "$sdkRoot\Include\$latestSdk\km\ndis.h") {
-            Write-Host "NDIS.H FOUND"
-          } else {
-            Write-Host "ndis.h NOT FOUND - listing km dir contents:"
-            Get-ChildItem "$sdkRoot\Include\$latestSdk" -Directory | ForEach-Object { Write-Host "  $($_.Name)" }
-            # Check if WDK needs separate install
-            throw "WDK km headers not available"
-          }
-
-      - name: Build ndisprot NDIS 6 protocol driver
-        shell: pwsh
-        run: |
-          # Activate VS dev shell (same as setup step)
-          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vsPath -Arch amd64 -SkipAutomaticLocation
-
-          # Find SDK paths (version-numbered dirs only, not 'wdf' etc)
-          $sdkRoot = "C:\Program Files (x86)\Windows Kits\10"
-          $incDirs = Get-ChildItem "$sdkRoot\Include" -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' }
-          $sdkVer = ($incDirs | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1).Name
-          $incPath = "$sdkRoot\Include\$sdkVer"
-          $libPath = "$sdkRoot\Lib\$sdkVer"
-          Write-Host "SDK: $sdkVer, Include: $incPath"
-
-          New-Item -ItemType Directory -Force -Path covertvpn-v2\ndisprot\_build | Out-Null
-          Set-Location covertvpn-v2\ndisprot
-
-          # Compile all .c files
-          $srcFiles = @("ntdisp.c","ndisbind.c","recv.c","send.c","debug.c","excallbk.c")
-          $objs = @()
-          foreach ($f in $srcFiles) {
-            $obj = "_build\$($f -replace '\.c$','.obj')"
-            $objs += $obj
-            & cl /nologo /W3 /O2 /GS- /Zl /kernel `
-              /I"$incPath\km" /I"$incPath\shared" /I"." `
-              /D_AMD64_ /D_WIN64 /D_KERNEL_MODE /DNDIS61 `
-              /c /Fo:$obj $f
-            if ($LASTEXITCODE -ne 0) { throw "compile failed: $f" }
-            Write-Host "  compiled: $f"
-          }
-
-          # Link as kernel driver
-          & link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry `
-            /NODEFAULTLIB `
-            /OUT:_build\ndisprot.sys `
-            /MACHINE:X64 `
-            $objs `
-            /LIBPATH:"$libPath\km\x64" `
-            ndis.lib ntoskrnl.lib hal.lib
-          if ($LASTEXITCODE -ne 0) { throw "link failed" }
-
-          $sys = Get-Item _build\ndisprot.sys
-          Write-Host "ndisprot.sys = $($sys.Length) bytes"
-          "NDIS 6 Protocol Driver (L2, SCM-installable) = $($sys.Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ndisprot-driver
-          path: covertvpn-v2\ndisprot\_build\ndisprot.sys
-
   dll-x86:
     name: beacon x86 Release
     runs-on: windows-2022
@@ -626,17 +464,6 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-
-      - name: Build trimmed x86 libs
-        shell: pwsh
-        run: ./thirdparty/build_trimmed.ps1 -Arch x86
-
-      - name: Stage x86 libs
-        shell: pwsh
-        run: |
-          Copy-Item thirdparty/out/tomcrypt.x86.lib lib/tomcrypt.x86.lib -Force
-          Copy-Item thirdparty/out/tommath.x86.lib lib/tommath.x86.lib -Force
-          Get-Item lib/tomcrypt.x86.lib, lib/tommath.x86.lib | Format-Table Name, Length
 
       - name: Build beacon Win32
         shell: pwsh
@@ -663,8 +490,6 @@ jobs:
           path: |
             Win32/Release/beacon.dll
             Win32/Release/beacon.map
-            thirdparty/out/tomcrypt.x86.lib
-            thirdparty/out/tommath.x86.lib
 
       - name: Upload dnsb x86 artifact
         uses: actions/upload-artifact@v4
@@ -722,17 +547,6 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-
-      - name: Build trimmed x86 libs
-        shell: pwsh
-        run: ./thirdparty/build_trimmed.ps1 -Arch x86
-
-      - name: Stage x86 libs
-        shell: pwsh
-        run: |
-          Copy-Item thirdparty/out/tomcrypt.x86.lib lib/tomcrypt.x86.lib -Force
-          Copy-Item thirdparty/out/tommath.x86.lib lib/tommath.x86.lib -Force
-          Get-Item lib/tomcrypt.x86.lib, lib/tommath.x86.lib | Format-Table Name, Length
 
       - name: Build pivot Win32
         continue-on-error: true

@@ -40,7 +40,7 @@ git -c http.proxy=http://127.0.0.1:10808 ls-remote "https://x-access-token:${TOK
 
 ### 0.2 交付链：从 CI 到 jar
 
-1. 推 `main`，等 `.github/workflows/build.yml` 跑完。它有 7 个 job：`dll`、`udrl`、`covertvpn-v2`、`ndisprot-driver`、`dll-x86`、`dll-x86-rest`、`tests`；另有手动的 `trimlib.yml`。换槽之前 `dll`、`dll-x86`、`dll-x86-rest`、`udrl`、`tests` 都要绿。**job 绿不等于测试跑过**：看 `tests` 日志里的用例计数行。
+1. 推 `main`，等 `.github/workflows/build.yml` 跑完。它有 5 个 job：`dll`、`udrl`、`dll-x86`、`dll-x86-rest`、`tests`。换槽之前 `dll`、`dll-x86`、`dll-x86-rest`、`udrl`、`tests` 都要绿。**job 绿不等于测试跑过**：看 `tests` 日志里的用例计数行。
 2. 取回产物。一次 run 放一个新的空目录：
 
    ```bash

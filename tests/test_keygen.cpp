@@ -1,7 +1,7 @@
 /* keygen 探针（P4.16 重编库验收用）：仅在定义 BEACON_TEST_ENABLE_KEYGEN 时
  * 参与编译。默认 CI（vendored lib）不开此开关——vendored 库的 keygen 路径
  * 疑似内存破坏（见 lib/VERSIONS.md），而生产代码从不生成密钥。
- * 重编库（thirdparty/build_trimmed.ps1）的验收必须打开此开关，
+ * 重编库（_components/thirdparty/build_trimmed.ps1）的验收必须打开此开关，
  * 若重编版仍有缺陷，本用例以崩溃/失败的形式把问题炸出来。 */
 #include "test_harness.h"
 #include "crypto.h"

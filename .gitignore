@@ -30,8 +30,6 @@ Thumbs.db
 
 # 本地构建/抓取工作目录
 tests/_build/
-thirdparty/_src/
-thirdparty/out/
 ci-artifacts/
 
 # evasion-lab: scanner binaries and scan dumps stay local

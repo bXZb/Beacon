@@ -15,7 +15,7 @@
 产物：`x64\Release\<name>.x64.dll` 或 `Win32\Release\<name>.dll` + 同名 `.map`。
 `-HttpLibrary winhttp` 时 x64 产物为 `winhttpb.x64.dll`。
 （2026-12-13 补注：这里原来还写着“TS 槽明文上限 309248 B”和 x86 槽的“明文上限 247808 / 编码 247840-32”，那是官方容器时代的约束，2026-11-20 起作废——`2f32f2f` 删了 `build.ps1` 里的检查，这份文档当时漏改。DLL 本体现在没有体积上限，我方的 release 构建在 398–659 KB。）
-x86 库：CI `dll-x86` 作业用 `thirdparty/build_trimmed.ps1 -Arch x86` 现编，不提交 `lib/*.x86.lib`。（2026-12-13 补注：`dll-x86` 作业从 2026-11-05 起还编 dnsb 的 Win32；`dll-x86-rest` 作业从 2026-12-06 起编 pivot、extc2、winhttpb 的 Win32。）
+x86 库：`lib/tomcrypt.x86.lib` / `lib/tommath.x86.lib` 已入库（2026-12-16 起，来自 CI run 49454272592 的 `beacon-x86` 工件）；重编配方（原 `thirdparty/`）同日起移出本仓，本机在 `_components/thirdparty/`。（2026-12-13 补注：`dll-x86` 作业从 2026-11-05 起还编 dnsb 的 Win32；`dll-x86-rest` 作业从 2026-12-06 起编 pivot、extc2、winhttpb 的 Win32。）
 
 本机不编。推送 GitHub Actions；出货件从 CI 的 artifact 取回、写进自编译 TS 的 jar，现行做法见 `docs/LIVE-OPS.md` 的 §0。（2026-12-13 补注：这里原来写的 CrackSleeve、client jar overlay、`patch_ts.py`、`Desktop\4.9.1` 是官方镜像时代的路线，已废，那些目录也不在了。）
 
@@ -35,11 +35,11 @@ CI（`build.yml`）显式以 `-Toolset v143` 运行——让"工具链漂移"在
 
 - `common.props` —— 四变体共享的构建属性（工具集/SDK/库路径/Release 策略/MAP 生成）。
   各 vcxproj 仅保留差异项（预处理宏、目标名）。**不要**把共享设置改回各工程内部。
-- `lib\` —— vendored 预编译依赖（`tomcrypt.x64.lib`/`tommath.x64.lib`），
+- `lib\` —— vendored 预编译依赖（`tomcrypt.x64.lib`/`tommath.x64.lib`/`tomcrypt.x86.lib`/`tommath.x86.lib`），
   版本与验收要求见 `lib\VERSIONS.md`。头文件是上游 LibTomCrypt 1.18.2，与 lib 配对，
   不可单独替换其一（2026-12-13 补注：原写 1.17，那是换库之前的情况，见 `lib\VERSIONS.md` 的“历史取证存档”）。
-- `thirdparty\` —— 精简重编 LTC/LTM 的配方与脚本（有网环境执行）。
-- `.github\workflows\build.yml` —— CI（2026-12-13 更正）：7 个 job——`dll`（四个 x64 变体，加 WinHTTP 和 rl0k / kdebug / pause 变体）、`udrl`（加载器对象、stager、壳，两种架构，带自测）、`covertvpn-v2`、`ndisprot-driver`、`dll-x86`（beacon、dnsb 的 Win32）、`dll-x86-rest`（pivot、extc2、winhttpb 的 Win32）、`tests`；另有手动的 `trimlib.yml`。原写“4 变体构建 + 体积上报 + 测试”。
+- 精简重编 LTC/LTM 的配方与脚本（原 `thirdparty\`）2026-12-16 移出本仓，本机在 `_components\thirdparty\`。
+- `.github\workflows\build.yml` —— CI（2026-12-16 更正）：5 个 job——`dll`（四个 x64 变体，加 WinHTTP 和 rl0k / kdebug / pause 变体）、`udrl`（加载器对象、stager，两种架构，带自测）、`dll-x86`（beacon、dnsb 的 Win32）、`dll-x86-rest`（pivot、extc2、winhttpb 的 Win32）、`tests`。原写“4 变体构建 + 体积上报 + 测试”；`trimlib.yml` 已随库配方移出。
 
 ## 体积硬约束（stageless 部署相关；官方容器时代的历史）
 
