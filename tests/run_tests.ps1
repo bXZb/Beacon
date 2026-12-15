@@ -26,6 +26,7 @@ $sources = @(
     'tests/test_crypto.cpp',
     'tests/test_miniprintf.cpp',
     'tests/test_keygen.cpp',
+    'tests/test_profile_fields.cpp',
     'tests/test_bofwin.cpp',
     'tests/test_gate_stubs.cpp',
     'tests/test_rotation.cpp',
@@ -43,6 +44,9 @@ $sources = @(
     'src/datastore.cpp',
     'src/hostprof.cpp',
     'src/hostcfg.cpp',
+    # the profile field slots and their encoders (tests/test_profile_fields.cpp)
+    'src/profile.cpp',
+    'src/encoders.cpp',
     'src/strategy.cpp',
     'src/syscalls.cpp',
     'src/track_memory.cpp',

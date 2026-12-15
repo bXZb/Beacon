@@ -28,7 +28,33 @@
 /* define the size of any statically allocated vars where we will stuff data */
 #define STATIC_ALLOC_SIZE 8192
 
-void apply(char * program, int plen, profile * myprofile, char * arg1, int len1, char * arg2, int len2) {
+/* Appends up to four C strings (NULL for the ones not used) to a field of max bytes.
+   Returns the field's new length, or -1 when the text would not fit: the request is
+   then dropped rather than sent with a cut field (#286) */
+int profile_field_append(char * field, int max, const char * a, const char * b, const char * c, const char * d) {
+	const char * parts[4];
+	int i, used = (int)strlen(field);
+
+	parts[0] = a;
+	parts[1] = b;
+	parts[2] = c;
+	parts[3] = d;
+	for (i = 0; i < 4; i++) {
+		int n = (parts[i] != NULL) ? (int)strlen(parts[i]) : 0;
+		if (used + n >= max)
+			return -1;
+		if (n > 0) {
+			memcpy(field + used, parts[i], n);
+			field[used + n] = '\0';
+		}
+		used += n;
+	}
+	return used;
+}
+
+/* Returns 0, or -1 when a field does not fit or a transform fails: the caller
+   must not send the request then */
+int apply(char * program, int plen, profile * myprofile, char * arg1, int len1, char * arg2, int len2) {
 	int x  = 0;
 	int sz = 0;
 	char arg[1024]   = {0};
@@ -82,7 +108,7 @@ void apply(char * program, int plen, profile * myprofile, char * arg1, int len1,
 
 				status = crypto_base64_encode((const unsigned char *)myprofile->temp, sz, (unsigned char *)myprofile->stage, (unsigned long*) & x);
 				if (status != CRYPTO_OK) {
-					return;
+					return -1;
 				}
 				length = x;
 				memset(myprofile->temp, 0, myprofile->max);
@@ -94,7 +120,7 @@ void apply(char * program, int plen, profile * myprofile, char * arg1, int len1,
 
 				status = base64url_encode((const unsigned char*)myprofile->temp, sz, (unsigned char*)myprofile->stage, (unsigned long*)&x);
 				if (status != CRYPTO_OK) {
-					return;
+					return -1;
 				}
 				length = x;
 				memset(myprofile->temp, 0, myprofile->max);
@@ -111,19 +137,20 @@ void apply(char * program, int plen, profile * myprofile, char * arg1, int len1,
 
 				/* it's OK to squash temp as this is a terminal point for our data */
 				if (myprofile->parameters[0] == 0) {
-					_snprintf(myprofile->stage, 1024, "?%s=%s", arg, myprofile->temp);
+					if (profile_field_append(myprofile->parameters, HTTP_FIELD_MAX, "?", arg, "=", myprofile->temp) < 0)
+						return -1;
 				}
 				else {
-					_snprintf(myprofile->stage, 1024, "%s&%s=%s", myprofile->parameters, arg, myprofile->temp);
+					if (profile_field_append(myprofile->parameters, HTTP_FIELD_MAX, "&", arg, "=", myprofile->temp) < 0)
+						return -1;
 				}
-				memcpy(myprofile->parameters, myprofile->stage, 1024);
 				break;
 
 			case IN_HEADER:
 				memset(arg, 0x0, 1024);
 				sz = data_string(&parser, arg, 1024);
-				_snprintf(myprofile->stage, 1024, "%s%s: %s\r\n", myprofile->headers, arg, myprofile->temp);
-				memcpy(myprofile->headers, myprofile->stage, 1024);
+				if (profile_field_append(myprofile->headers, HTTP_FIELD_MAX, arg, ": ", myprofile->temp, "\r\n") < 0)
+					return -1;
 				break;
 
 			case IN_BUILD:
@@ -154,19 +181,20 @@ void apply(char * program, int plen, profile * myprofile, char * arg1, int len1,
 
 				/* it's OK to squash temp as this is a terminal point for our data */
 				if (myprofile->parameters[0] == 0) {
-					_snprintf(myprofile->stage, 1024, "?%s", arg);
+					if (profile_field_append(myprofile->parameters, HTTP_FIELD_MAX, "?", arg, NULL, NULL) < 0)
+						return -1;
 				}
 				else {
-					_snprintf(myprofile->stage, 1024, "%s&%s", myprofile->parameters, arg);
+					if (profile_field_append(myprofile->parameters, HTTP_FIELD_MAX, "&", arg, NULL, NULL) < 0)
+						return -1;
 				}
-				memcpy(myprofile->parameters, myprofile->stage, 1024);
 				break;
 
 			case IN_ADD_HEADER:
 				memset(arg, 0x0, 1024);
 				sz = data_string(&parser, arg, 1024);
-				_snprintf(myprofile->stage, 1024, "%s%s\r\n", myprofile->headers, arg);
-				memcpy(myprofile->headers, myprofile->stage, 1024);
+				if (profile_field_append(myprofile->headers, HTTP_FIELD_MAX, arg, "\r\n", NULL, NULL) < 0)
+					return -1;
 				break;
 
 			case IN_ADD_HEADER_HOST:
@@ -174,14 +202,15 @@ void apply(char * program, int plen, profile * myprofile, char * arg1, int len1,
 				sz = data_string(&parser, arg, 1024);
 				/* allow the global HTTP Host header value to override this value */
 				if (hosth != NULL && strlen(hosth) > 0) {
-					_snprintf(myprofile->stage, 1024, "%s%s\r\n", myprofile->headers, hosth);
+					if (profile_field_append(myprofile->headers, HTTP_FIELD_MAX, hosth, "\r\n", NULL, NULL) < 0)
+						return -1;
 					hostset = TRUE;
 				}
 				/* use what the profile specifies */
 				else {
-					_snprintf(myprofile->stage, 1024, "%s%s\r\n", myprofile->headers, arg);
+					if (profile_field_append(myprofile->headers, HTTP_FIELD_MAX, arg, "\r\n", NULL, NULL) < 0)
+						return -1;
 				}
-				memcpy(myprofile->headers, myprofile->stage, 1024);
 				break;
 
 			case IN_NETBIOSU:
@@ -199,18 +228,18 @@ void apply(char * program, int plen, profile * myprofile, char * arg1, int len1,
 				break;
 
 			case IN_URI_APPEND:
-				_snprintf(myprofile->stage, 1024, "%s%s", myprofile->uri, myprofile->temp);
-				memcpy(myprofile->uri, myprofile->stage, 1024);
+				if (profile_field_append(myprofile->uri, HTTP_FIELD_MAX, myprofile->temp, NULL, NULL, NULL) < 0)
+					return -1;
 				break;
 
 			case 0x0:
 				/* set our HTTP Host header, if it needs to be set. Thanks! */
 				if (!hostset && hosth != NULL && strlen(hosth) > 0) {
-					_snprintf(myprofile->stage, 1024, "%s%s\r\n", myprofile->headers, hosth);
-					memcpy(myprofile->headers, myprofile->stage, 1024);
+					if (profile_field_append(myprofile->headers, HTTP_FIELD_MAX, hosth, "\r\n", NULL, NULL) < 0)
+						return -1;
 				}
-				return;
-		}
+				return 0;
+			}
 	}
 }
 
@@ -360,12 +389,12 @@ void profile_setup(profile * prof, int size) {
 	if (prof->max < STATIC_ALLOC_SIZE)
 		prof->max = STATIC_ALLOC_SIZE;
 
-	prof->manager    = data_alloc((prof->max * 3) + (1024 * 3));
+	prof->manager    = data_alloc((prof->max * 3) + (HTTP_FIELD_MAX * 3));
 
 	/* allocate some of the storage points for our data */
-	prof->headers    = (char *)data_ptr((datap *)prof->manager, 1024);
-	prof->parameters = (char *)data_ptr((datap *)prof->manager, 1024);
-	prof->uri        = (char *)data_ptr((datap *)prof->manager, 1024);
+	prof->headers    = (char *)data_ptr((datap *)prof->manager, HTTP_FIELD_MAX);
+	prof->parameters = (char *)data_ptr((datap *)prof->manager, HTTP_FIELD_MAX);
+	prof->uri        = (char *)data_ptr((datap *)prof->manager, HTTP_FIELD_MAX);
 
 	/* allocate our needed buffers */
 	prof->buffer     = (char *)data_ptr((datap *)prof->manager, prof->max);

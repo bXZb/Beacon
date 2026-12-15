@@ -92,7 +92,13 @@ void command_shell_post(char * buffer, int length, int type, BOOL sendNow);
  * for sending session metadata length chunks via Malleable C2.
  */
 void command_shell_chunk(char * buffer, int length, int type) {
-	command_shell_chunk_sized(buffer, length, type, setting_int(SETTING_C2_CHUNK_POST));
+	int chunk = setting_int(SETTING_C2_CHUNK_POST);
+
+	/* client_max_post_get_size tops out at 4096 (c2lint enforces it) and the
+	 * profile fields are sized for that ceiling and no more (profile.h) */
+	if (chunk > C2_CHUNK_GET_MAX)
+		chunk = C2_CHUNK_GET_MAX;
+	command_shell_chunk_sized(buffer, length, type, chunk);
 }
 
 /* C-57: official client_max_post_post_size semantics - an oversized single

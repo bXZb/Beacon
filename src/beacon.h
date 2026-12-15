@@ -189,6 +189,7 @@ typedef struct {
 #define SETTING_BEACON_GATE           78 /* .stage.beacon_gate, 23 bytes - setting_gate_mask */
 #define SETTING_C2_CHUNK_POST_PACKET_SIZE 79 /* .http-post.client_max_post_get_packet */
 #define SETTING_C2_CHUNK_POST_POST_SIZE   80 /* .http-post.client_max_post_post_size */
+#define C2_CHUNK_GET_MAX 4096                  /* the documented ceiling of client_max_post_get_size */
 #define SETTING_DNS_DOH_ENABLED       81 /* dns-beacon.comm_mode "dns-over-https" */
 #define SETTING_DNS_DOH_VERB          82 /* 1 = GET, anything else POST - the default, and what a missing setting reads as */
 #define SETTING_DNS_DOH_USERAGENT     83

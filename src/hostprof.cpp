@@ -155,52 +155,46 @@ static hp_entry * hp_find(const char * hostname) {
 	return NULL;
 }
 
-void hostprof_apply(const char * hostname, profile * p, int is_post) {
+const char * hostprof_uri(const char * hostname, int is_post) {
+	hp_entry * e = hp_find(hostname);
+	if (e == NULL)
+		return NULL;
+	return is_post ? e->post_uri : e->get_uri;
+}
+
+/* the params already start with '?' - an '&' tail when the slot has parameters of its own */
+static int hp_params(char * parameters, char * extra) {
+	if (parameters[0] == 0)
+		return profile_field_append(parameters, HTTP_FIELD_MAX, extra, NULL, NULL, NULL);
+	if (extra[0] == '?')
+		extra++;
+	return profile_field_append(parameters, HTTP_FIELD_MAX, "&", extra, NULL, NULL);
+}
+
+/* adds the matched profile's headers and parameters behind what is there already;
+   0 when they do not fit (#286) */
+int hostprof_apply(const char * hostname, profile * p, int is_post) {
 	hp_entry * e;
 	if (p == NULL)
-		return;
+		return 1;
 	e = hp_find(hostname);
 	if (e == NULL)
-		return;
+		return 1;
 	if (!is_post) {
-		if (e->get_uri[0])
-			_snprintf(p->uri, 1024, "%s", e->get_uri);
-		if (e->get_headers[0]) {
-			_snprintf(p->stage, 1024, "%s%s", p->headers, e->get_headers);
-			memcpy(p->headers, p->stage, 1024);
-		}
-		if (e->get_params[0]) {
-			if (p->parameters[0] == 0)
-				_snprintf(p->parameters, 1024, "%s", e->get_params);
-			else {
-				/* e->get_params already starts with '?' — splice as '&' tail */
-				char * extra = e->get_params;
-				if (extra[0] == '?')
-					extra++;
-				_snprintf(p->stage, 1024, "%s&%s", p->parameters, extra);
-				memcpy(p->parameters, p->stage, 1024);
-			}
-		}
+		if (e->get_headers[0] &&
+			profile_field_append(p->headers, HTTP_FIELD_MAX, e->get_headers, NULL, NULL, NULL) < 0)
+			return 0;
+		if (e->get_params[0] && hp_params(p->parameters, e->get_params) < 0)
+			return 0;
 	}
 	else {
-		if (e->post_uri[0])
-			_snprintf(p->uri, 1024, "%s", e->post_uri);
-		if (e->post_headers[0]) {
-			_snprintf(p->stage, 1024, "%s%s", p->headers, e->post_headers);
-			memcpy(p->headers, p->stage, 1024);
-		}
-		if (e->post_params[0]) {
-			if (p->parameters[0] == 0)
-				_snprintf(p->parameters, 1024, "%s", e->post_params);
-			else {
-				char * extra = e->post_params;
-				if (extra[0] == '?')
-					extra++;
-				_snprintf(p->stage, 1024, "%s&%s", p->parameters, extra);
-				memcpy(p->parameters, p->stage, 1024);
-			}
-		}
+		if (e->post_headers[0] &&
+			profile_field_append(p->headers, HTTP_FIELD_MAX, e->post_headers, NULL, NULL, NULL) < 0)
+			return 0;
+		if (e->post_params[0] && hp_params(p->parameters, e->post_params) < 0)
+			return 0;
 	}
+	return 1;
 }
 
 int hostprof_count(void) {

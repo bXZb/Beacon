@@ -47,7 +47,8 @@ TEST(host_profiles_parse_and_apply) {
 	unsigned char hp[1024];
 	unsigned char * q;
 	profile p;
-	char uri[1024], headers[1024], params[1024], stage[1024];
+	/* the slots are HTTP_FIELD_MAX bytes each (profile.h) */
+	char uri[HTTP_FIELD_MAX], headers[HTTP_FIELD_MAX], params[HTTP_FIELD_MAX];
 
 	memset(hp, 0, sizeof(hp));
 	q = hp;
@@ -76,18 +77,23 @@ TEST(host_profiles_parse_and_apply) {
 	CHECK(hostprof_post_uri_at(0) != NULL && strcmp(hostprof_post_uri_at(0), "/submit.php") == 0);
 	CHECK(hostprof_host_at(1) != NULL && strcmp(hostprof_host_at(1), "other.example") == 0);
 
+	/* the URIs are hostprof_uri's to give - before the client program runs */
+	CHECK(strcmp(hostprof_uri("cdn.example", 0), "/pixel.gif") == 0);
+	CHECK(strcmp(hostprof_uri("cdn.example", 1), "/submit.php") == 0);
+	CHECK(strcmp(hostprof_uri("other.example", 0), "/other") == 0);
+	CHECK(strcmp(hostprof_uri("other.example", 1), "") == 0);
+	CHECK(hostprof_uri("no.such.host", 0) == NULL);
+
 	memset(&p, 0, sizeof(p));
 	memset(uri, 0, sizeof(uri));
 	memset(headers, 0, sizeof(headers));
 	memset(params, 0, sizeof(params));
-	memset(stage, 0, sizeof(stage));
 	p.uri = uri;
 	p.headers = headers;
 	p.parameters = params;
-	p.stage = stage;
 
-	hostprof_apply("cdn.example", &p, 0);
-	CHECK(strcmp(uri, "/pixel.gif") == 0);
+	CHECK(hostprof_apply("cdn.example", &p, 0) != 0);
+	CHECK(strcmp(uri, "") == 0);
 	CHECK(strstr(params, "?id=42") == params);
 	CHECK(strstr(params, "&q=1") != NULL);
 	CHECK(strstr(headers, "X-HP: yes") != NULL);
@@ -95,14 +101,14 @@ TEST(host_profiles_parse_and_apply) {
 	memset(uri, 0, sizeof(uri));
 	memset(headers, 0, sizeof(headers));
 	memset(params, 0, sizeof(params));
-	hostprof_apply("cdn.example", &p, 1);
-	CHECK(strcmp(uri, "/submit.php") == 0);
+	CHECK(hostprof_apply("cdn.example", &p, 1) != 0);
+	CHECK(strcmp(uri, "") == 0);
 	CHECK(strstr(params, "?z=9") == params);
 	CHECK(strstr(headers, "X-Post: 1") != NULL);
 
 	memset(uri, 0, sizeof(uri));
 	memcpy(uri, "/unchanged", 11);
-	hostprof_apply("no.such.host", &p, 0);
+	CHECK(hostprof_apply("no.such.host", &p, 0) != 0);
 	CHECK(strcmp(uri, "/unchanged") == 0);
 }
 
