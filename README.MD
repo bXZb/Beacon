@@ -6,7 +6,7 @@
 
 This repository contains the source code of CobaltStrike's Beacon, which is ready to use out of the box. I purchased this from China's Xianyu trading platform.
 
-> **The repository today (2026-12-13).** The passages "Why Share This?", "Purpose" and the disclaimer at the end are the statement from when the repository was created, kept unchanged. Since then the tree has been reworked into a research line of its own that follows what the official 4.10 to 4.13 releases do; what is in it, how it is built and where its builds go is under "The repository today" below.
+> **The repository today (2026-12-19).** The passages "Why Share This?", "Purpose" and the disclaimer at the end are the statement from when the repository was created, kept unchanged. Since then the tree has been reworked into a research line of its own that follows what the official 4.10 to 4.13 releases do; what is in it, how it is built and where its builds go is under "The repository today" below.
 
 ### Why Share This?
 
@@ -32,8 +32,8 @@ I despise the behavior of certain individuals who have been shamelessly profitin
   | `lib/`, `tomcrypt-headers/` | the prebuilt libraries (x64 and x86) and the upstream headers |
   | `_re/` | one-off scripts left behind by earlier sessions (the scripts of the current test bench are outside the repository) |
 
-- **Builds.** Nothing is compiled on the machine this repository is worked from: every C++ build comes from GitHub Actions (`windows-2022`, MSVC). `.github/workflows/build.yml` has five jobs - `dll`, `udrl`, `dll-x86`, `dll-x86-rest`, `tests`.
-- **Where the builds go.** The artifacts of a run are fetched, written into the 17 sleeve slots of the team server's jar and checked back against the run's manifest. A sleeve only works together with the team server it was baked with. The procedure is section 0 of `docs/LIVE-OPS.md`.
+- **Builds.** C++ is built with MSVC (v143) in two places: on GitHub Actions (`windows-2022`; `.github/workflows/build.yml` has five jobs - `dll`, `udrl`, `dll-x86`, `dll-x86-rest`, `tests`) and, since 2026-12-19, on the machine this repository is worked from, which now has the same generation of Build Tools (VS 2022, 14.44.35207). Either way what ships is a directory of builds with a manifest: the commit, the compiler, the sha256 of every file. The two differ in the SDK the DLLs link against (`docs\BUILD.md`).
+- **Where the builds go.** The builds of a run (or of a local build) are written into the 17 sleeve slots of the team server's jar and checked back against the manifest. A sleeve only works together with the team server it was baked with. The procedure is section 0 of `docs/LIVE-OPS.md`.
 
 ### Dependencies
 
@@ -46,15 +46,15 @@ preparation is needed:
    to that lib: replace them together. `lib\tomcrypt.x86.lib` / `lib\tommath.x86.lib` are the
    same rebuild for Win32 (from CI run 49454272592, 2026-12-15). The rebuild recipe lives
    outside this repository (on the workstation: `_components\thirdparty\`).
-2. Build: VS2019/2022 (v143 toolset verified in CI; v142 is the original
-   author's fallback, see `common.props` / `docs\BUILD.md`)
+2. Build: VS2022 Build Tools (v143 toolset - the default of `toolset.props`, and what CI has
+   always passed; v142 stays a fallback, see `docs\BUILD.md`)
 3. `.\build.ps1` — builds all four variants (beacon / dnsb / extc2 / pivot) as
    x64 Release DLLs, with size + MAP report
 4. `.\tests\run_tests.ps1` — host-side unit tests; `tests\test_crypto.cpp`
    is the executable spec of the C2 crypto wire format
    (`docs\WIRE-PROTOCOL.md`)
 
-The machine this repository is worked from has no MSVC: builds come from GitHub Actions (`windows-2022`), see "The repository today".
+Builds come from GitHub Actions (`windows-2022`) or from the machine this repository is worked from (MSVC since 2026-12-19), see "The repository today".
 
 Docs: start at `docs\README.md`. The short list: `docs\BUILD.md` (build and toolchain), `docs\WIRE-PROTOCOL.md` (crypto wire spec), `docs\CONCURRENCY.md` (threading model audit), `docs\LIVE-OPS.md` (live-test procedure), `docs\EVASION-ROADMAP.md` (the evasion work).
 
@@ -74,7 +74,7 @@ This is dedicated to both red and blue teams.
 
 这个仓库包含了开箱即用的CobaltStrike Beacon源代码，购买自中国闲鱼交易平台。
 
-> **仓库现状（2026-12-13）。** 下面“为什么要分享？”“目的”和文末的免责声明是建仓时的话，没有改动。此后这棵源码树被改成了自主的研究线，跟着官方 4.10 到 4.13 的行为走；它现在有什么、怎么编、编出来的东西去哪，见下面的“仓库现状”。
+> **仓库现状（2026-12-19）。** 下面“为什么要分享？”“目的”和文末的免责声明是建仓时的话，没有改动。此后这棵源码树被改成了自主的研究线，跟着官方 4.10 到 4.13 的行为走；它现在有什么、怎么编、编出来的东西去哪，见下面的“仓库现状”。
 
 ### 为什么要分享？
 
@@ -100,8 +100,8 @@ This is dedicated to both red and blue teams.
   | `lib/`、`tomcrypt-headers/` | 预编译库（x64 与 x86）、上游头文件 |
   | `_re/` | 早期会话留下的一次性脚本（现行测试台的脚本在仓库之外） |
 
-- **构建。** 干活的这台机器上不编任何东西：C++ 的构建一律来自 GitHub Actions（`windows-2022`，MSVC）。`.github/workflows/build.yml` 有 5 个 job：`dll`、`udrl`、`dll-x86`、`dll-x86-rest`、`tests`。
-- **构建出来去哪。** 一次 run 的产物被取回、写进团队服务器 jar 的 17 个 sleeve 槽，再对着这次 run 的清单核对回去。sleeve 只能和它烘焙时配套的那个团队服务器一起用。规程在 `docs/LIVE-OPS.md` 的第 0 节。
+- **构建。** C++ 用 MSVC（v143）编，两个地方：GitHub Actions（`windows-2022`；`.github/workflows/build.yml` 有 5 个 job：`dll`、`udrl`、`dll-x86`、`dll-x86-rest`、`tests`），以及 2026-12-19 起干活的这台机器——它现在装了同一代的 Build Tools（VS 2022，14.44.35207）。两边出货的都是一个带清单的构建目录：提交、编译器、每个文件的 sha256。两边的差别在 DLL 链的 SDK（`docs\BUILD.md`）。
+- **构建出来去哪。** 一次 run 的产物（或者一次本机构建的产物）写进团队服务器 jar 的 17 个 sleeve 槽，再对着清单核对回去。sleeve 只能和它烘焙时配套的那个团队服务器一起用。规程在 `docs/LIVE-OPS.md` 的第 0 节。
 
 ### 依赖项
 
@@ -113,14 +113,14 @@ This is dedicated to both red and blue teams.
    要一起换。`lib\tomcrypt.x86.lib` / `lib\tommath.x86.lib` 是同一套精简重编的 Win32 版
    （来自 2026-12-15 的 CI run 49454272592）。重编配方 2026-12-16 移出本仓
    （本机在 `_components\thirdparty\`）。
-2. 构建：VS2019/2022（CI 已实证 v143 可编；v142 为原作者环境备选，
-   见 `common.props` 注释与 `docs\BUILD.md`）
+2. 构建：VS2022 Build Tools（v143 工具集——`toolset.props` 的默认值，也是 CI 一直
+   显式传的；v142 留作备选，见 `docs\BUILD.md`）
 3. `.\build.ps1` —— 一键构建四个变体（beacon / dnsb / extc2 / pivot）的
    x64 Release DLL，输出体积与 MAP
 4. `.\tests\run_tests.ps1` —— 宿主机侧测试；`tests\test_crypto.cpp` 即
    C2 加密线缆协议的可执行规格（`docs\WIRE-PROTOCOL.md`）
 
-干活的这台机器上没有 MSVC：构建来自 GitHub Actions（`windows-2022`），见上面的“仓库现状”。
+构建来自 GitHub Actions（`windows-2022`），或者来自干活的这台机器（2026-12-19 起有 MSVC），见上面的“仓库现状”。
 
 文档：从 `docs\README.md` 看起。简表：`docs\BUILD.md`（构建与工具链）、`docs\WIRE-PROTOCOL.md`（加密协议规格）、`docs\CONCURRENCY.md`（并发模型审计）、`docs\LIVE-OPS.md`（活测规程）、`docs\EVASION-ROADMAP.md`（规避研究）。
 

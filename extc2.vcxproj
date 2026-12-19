@@ -136,6 +136,9 @@
     <None Include="src\ReflectiveLoader.50k" />
     <None Include="src\ReflectiveLoader.5k" />
   </ItemGroup>
+  <!-- The default toolset has to exist before the PlatformToolset lines below: toolset.props
+       is read here, common.props further down (after Microsoft.Cpp.props, too late for them). -->
+  <Import Project="$(ProjectDir)toolset.props" />
   <PropertyGroup Label="Globals">
     <ProjectGuid>{52997B66-3B3B-4628-BC8C-3774E8D38214}</ProjectGuid>
     <RootNamespace>beacon</RootNamespace>

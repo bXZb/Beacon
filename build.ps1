@@ -3,16 +3,16 @@
   构建 beacon 四变体（beacon/dnsb/extc2/pivot）的 x64 或 Win32 Release DLL。
 
 .DESCRIPTION
-  参数化构建入口。工具集/SDK 默认取 common.props 中的 v142 / 10.0.19041.0
-  （版本约束的理由见 common.props 注释与 docs/BUILD.md §工具链），
-  均可用 -Toolset / -SDK 覆盖。
+  参数化构建入口。工具集默认取 toolset.props 中的 v143（版本约束的理由见
+  toolset.props / common.props 的注释与 docs/BUILD.md §工具链）；SDK 不钉，
+  取机器上最新的一份。均可用 -Toolset / -SDK 覆盖。
 
   产物：x64\Release\<name>.x64.dll 或 Win32\Release\<name>.dll + 同名 .map。
 
 .EXAMPLE
   .\build.ps1                          # 构建全部四个变体
   .\build.ps1 -Project beacon          # 只构建 beacon
-  .\build.ps1 -Project dnsb -Toolset v143 -SDK 10.0.22621.0
+  .\build.ps1 -Project dnsb -Toolset v142 -SDK 10.0.22621.0
 #>
 [CmdletBinding()]
 param(
@@ -20,7 +20,7 @@ param(
     [ValidateSet('beacon','dnsb','extc2','pivot','all')]
     [string]$Project = 'all',
 
-    # 覆盖 common.props 中的 BeaconToolset / BeaconSDK
+    # 覆盖 toolset.props 的 BeaconToolset 默认值；-SDK 钉住 SDK 版本（默认不钉）
     [string]$Toolset,
     [string]$SDK,
 

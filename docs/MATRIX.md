@@ -10,7 +10,7 @@ x64 WinINet / WinHTTP / x86 WinINet 全通；dnsb / SMB·TCP pivot / ExtC2 全�
 ## 2–5. 传输与套筒（摘要）
 
 - §2 x64 WinINet（完整）；§3 x64 WinHTTP 我方套筒（`winhttpb.x64.dll`）；§4 x86 WinINet 我方套筒（§4.1 x86 cmd117、§4.2 三 DLL 全量回归 CI 36700547283）。
-- §5 原则：本机不编，以 CI 为准。
+- §5 原则：本机不编，以 CI 为准。（2026-12-19 注：这是当时的原则。现在本机有 MSVC，出货件 CI 和本机都能出，见 `docs\BUILD.md`。）
 
 ## 6. dnsb / pivot / extc2 首轮活测（2026-09-30 深夜）
 

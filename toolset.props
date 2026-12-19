@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <!-- 工具集的默认值。每个 .vcxproj 在 <Import Microsoft.Cpp.Default.props> 之前导入本表：
+       工程里 <PlatformToolset>$(BeaconToolset)</PlatformToolset> 那六行在 Microsoft.Cpp.props
+       之前就要用到它，而 common.props 是在那之后才导入的。所以 common.props 里原来那个
+       默认值从第一笔提交起就没生效过：不传 /p:BeaconToolset=（build.ps1 的 -Toolset）时
+       MSBuild 报的是 "Platform Toolset = 'v100'"。CI 一直没事，是因为 build.yml 每次都
+       显式传 -Toolset v143。其余共有的构建属性在 common.props。
+
+       v143 (14.44)：2026-12-19 起是生效的默认值，与 CI 同一代（build.yml 自第一笔提交起
+         每次都显式传 v143；windows-2022 runner 的 VCToolsVersion 也是 14.44.35207）。
+         本机 VS 2022 Build Tools 17.14.47 上 x64 / Win32 用 v142、v143 各编一遍：
+         零 ICE，告警的条数和编号相同（2026-12-19）。
+       v142 (14.29) 留作备选（/p:BeaconToolset=v142 切回）：这是原作者的实机经验值
+         （编译与瘦身指南 §1）。当时 v143 在部分源码上触发 winnt.h C1017 / winreg.h
+         C1001 ICE、v141(14.16) 有 CL.exe 0xC0000409 崩溃；没记是 14.3x 的哪个小版本，
+         在今天的 14.44 上没有复现。 -->
+  <PropertyGroup>
+    <BeaconToolset Condition="'$(BeaconToolset)' == ''">v143</BeaconToolset>
+  </PropertyGroup>
+
+</Project>

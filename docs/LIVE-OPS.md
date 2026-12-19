@@ -13,11 +13,11 @@
 
 ---
 
-## 0. 现行做法（2026-12-13）
+## 0. 现行做法（2026-12-13；2026-12-19 补上本机构建）
 
 ### 0.1 硬约束
 
-- **本机不编 C++**，也不要为了编它在本机装 VS。C++ 的出货件一律来自 GitHub Actions（`windows-2022`，MSVC）；本机只有 MSYS2 的 gcc 和 zig，用来做预检。
+- **C++ 的出货件有两个来源：GitHub Actions（`windows-2022`，MSVC）和本机构建**（2026-12-19 起；那天本机装了 VS 2022 Build Tools 17.14，v143 = 14.44.35207，和 runner 同一个小版本——此前这里写着“本机不编、不要为了编它装 VS”）。两边的规矩一样：出货件必须带着一份能回答“哪个提交、哪个编译器、每个文件的 sha256”的清单，照 §0.2 写进 jar。两边产物的差别在 `docs/BUILD.md`“出货件的两个来源”：两边工具集和 SDK 相同时，每一件都是同一份构建，DLL 只差构建时间戳和由它派生的数据（2026-12-19 本机加装 SDK 26100 之后如此；换了 SDK 先比一次）。MSYS2 的 gcc 和 zig 仍只做预检；Arsenal Kit 的件本来就是本机用 MinGW 编的。
 - 只动 **`main`**：它是唯一的开发线，推送一律推 main。`cmake` 是 LLVM / 混淆的研制线，不往 main 合。`4.9.1`、`feat/post-4.9.1` 这些旧分支已删；本机的工作树在 `cobaltstrike-ours\beacon`（2026-12-13 搬的，此前在 `cobaltstrike-beacon\feat-post-4.9.1`；上一级目录 2026-12-15 从 `cobaltstrike` 改名）；团队服务器仓在旁边的 `cobaltstrike-ours\cobaltstrike`，Arsenal Kit 在 `cobaltstrike-ours\arsenal-kit`。
 - 仓库：`https://github.com/bXZb/Beacon.git`，现在是私有仓。原先这里写着“内容上照旧按公开仓对待，官方 Arsenal Kit 这类专有的东西不进仓”；这条约束用户 2026-12-13 已取消，仓里原有的那几样（`tools/kit_*.txt`、`evasion-lab/reference/`、`docs/history/SLEEP-MASK-HANDOFF.md`）照旧留着。
 - PAT：`C:\Users\Administrator\Desktop\cobaltstrike\GITHUB_PERSONAL_ACCESS_TOKEN.txt`。**禁止**写入 `.git/config`、禁止出现在 commit、禁止 `git remote set-url` 带 token。
@@ -38,7 +38,11 @@ git -c http.proxy=http://127.0.0.1:10808 ls-remote "https://x-access-token:${TOK
 - 同一时刻只跑一条链或一个活测；链在跑的时候不改 TS 的源码，不重建 jar。
 - 跑“预期会坏”的映像（冲出的、坏头的、模糊测试的样本）一律在“挂起创建 → 放进作业对象 → 恢复”的约束里跑。
 
-### 0.2 交付链：从 CI 到 jar
+### 0.2 交付链：从构建到 jar（CI 或本机）
+
+**先有一件带清单的产物目录，二选一。**
+
+**A. CI。**
 
 1. 推 `main`，等 `.github/workflows/build.yml` 跑完。它有 5 个 job：`dll`、`udrl`、`dll-x86`、`dll-x86-rest`、`tests`。换槽之前 `dll`、`dll-x86`、`dll-x86-rest`、`udrl`、`tests` 都要绿。**job 绿不等于测试跑过**：看 `tests` 日志里的用例计数行。
 2. 取回产物。一次 run 放一个新的空目录：
@@ -48,21 +52,34 @@ git -c http.proxy=http://127.0.0.1:10808 ls-remote "https://x-access-token:${TOK
    ```
 
    它按 GitHub 记的 sha256 核对每个 zip，并在 `<dest-dir>/_manifest.json` 里记下 run、提交号、每个 artifact 的摘要和每个解出来文件的 sha256。release 构建从 2026-12-06 起不带构建戳，“这是哪一次构建的”就靠这份清单。
+**B. 本机（2026-12-19 起）。**
+
+   ```bash
+   python -I _re/winlab/local_build.py [--worktree] [--tests]
+   ```
+
+   照 `build.yml` 的出货步骤在导出的一份 HEAD 上编，输出 `ci-artifacts/local_<提交>[_dirty]_<时间>`：目录摆成和取回的 run 一样，`_manifest.json` 的键也一样（`run_id`、`head_sha`、`conclusion`、每个文件的 sha256），另记编译器、SDK 和每一步的退出码。默认编 HEAD，提交号就是身份；`--worktree` 编工作树，清单里记着未提交的改动。加 `--tests` 连 `tests` job 的三步一起跑，没走 CI 的提交要加。哪一步红了就不留输出目录。先和 CI 对一遍：`python -I _re/winlab/local_vs_ci.py <本机目录> <ci-dir> [--loaders <udrl-ci-dir>]`。
+
+**然后（两种来源相同）：**
+
 3. 先停掉团队服务器、客户端和测试台，再写槽（只在内容会变的时候才重写一个槽，所以提交里看得出什么真的动了）：
 
    ```bash
-   python -I _re/deploy_sleeves.py <ci-dir>      # 15 个 DLL 槽和 2 个加载器对象，对应关系在脚本的头注释里；每个槽解码回读核对
-   python -I _re/deploy_stagers.py <ci-dir>      # stager 的 blob 和清单，用的是 stager 那一次 CI 的目录
+   python -I _re/deploy_sleeves.py <dir> [--dry-run]  # 15 个 DLL 槽和 2 个加载器对象，对应关系在脚本的头注释里；每个槽解码回读核对
+   python -I _re/deploy_stagers.py <dir>          # stager 的 blob 和清单
    ```
 
-4. 重建 jar，核对字节数，再核对 jar 里的 sleeve 就是取回来的那一份：
+   **写之前先 `--dry-run` 看一眼会动哪些槽。** 槽里的件可以来自两个目录（17 个槽分两次 run 的那次就是这样）；对一个不是“槽里现在这份”的目录裸跑，会把槽换成那个目录里的件。只想换某几个槽，就把槽名列在后面。清单的 `conclusion` 不是 success 的目录，两个脚本都不写。
+
+4. 重建 jar，核对字节数，再核对 jar 里的 sleeve 就是那份产物里的（槽都来自同一个目录时只给一个参数；加载器槽来自另一个目录时带 `--loaders`）：
 
    ```bash
    ./gradlew shadowJar
-   python -I _re/jar_check.py <ci-dir> <stager-ci-dir>
+   python -I _re/jar_check.py <dir> [<stager-dir>] [--loaders <udrl-dir>]
    ```
 
 5. **sleeve 和 TS 绑定**：2026-12-06 起配置块按新的编码烘焙，beacon 的 sleeve 必须和 TS 在同一个 jar 里一起换。新 sleeve 在官方 4.9.1 的团队服务器上上不了线。
+6. 本机编的 DLL 第一次进槽之前跑一遍回归链，并先确认它和 CI 同一提交的是同一份构建（`python -I _re/winlab/diffsets.py`，用法见 `docs/BUILD.md`“出货件的两个来源”）：SDK 不钉，本机和 runner 的 SDK 不同时 DLL 就不同。
 
 ### 0.3 测试台
 

@@ -36,9 +36,12 @@ jobs:
         with:
           arch: x64
 
-      # 说明：runner 只有 v143 工具集；common.props 锁的 v142 是实机验证过的组合
-      # （v143 在部分环境有 ICE 风险，见 docs/BUILD.md）。CI 用 v143 作为冒烟基线，
-      # 失败即说明工具链漂移需要关注——这正是 CI 的价值。
+      # 说明：runner 只有 v143 工具集。toolset.props 的默认值 2026-12-19 起也是 v143
+      # （此前默认值写在 common.props 里、从没生效过——位置太晚，不传 -Toolset 时
+      # MSBuild 报 v100；CI 自第一笔提交起每次都显式传，所以没撞上，见 docs/BUILD.md）。
+      # 这里继续每次显式写 v143：默认值以后再动，CI 编的不会跟着悄悄变。SDK 不钉，
+      # 取 runner 上最新的一份（现在是 10.0.26100.0）。失败即说明工具链漂移需要
+      # 关注——这正是 CI 的价值。
       - name: Build
         shell: pwsh
         run: ./build.ps1 -Project ${{ matrix.project }} -Toolset v143
