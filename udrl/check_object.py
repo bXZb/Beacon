@@ -29,12 +29,18 @@ import sys
 # loader's own table (bw_host_size in udrl/ReflectiveLoader.c), smallest
 # first. raw-first step 3b: the seed picks among the best fits, so the list
 # is the system DLLs that can take the beacon at all (_re/host_candidates.py
-# <dir> <min> <max> <x64|x86>): built for that architecture, not Guard CF,
-# every page of the image backed by a section. That is three on x64 (415 x64
-# DLLs of these sizes are Guard CF; msvcr100.dll, in the list until then, is
-# not in System32 here, fhuxpresentation.dll, tried for a day, is a 32-bit
-# file there, and AuthFWSnapin.dll, in the x86 list from the start, has a
-# page no section backs at +0x1000 - nothing can commit it in a mapping).
+# <dir> <min> <max> <x64|x86> [all]): built for that architecture, not
+# instrumented for Control Flow Guard, executable, every page of the image
+# backed by a section. "Instrumented" is the load config's GuardFlags
+# (bw_host_instrumented in the loader reads the same: & 0x500) - not the
+# header's Guard CF bit, which is on every one of the 396 instrumented x64
+# DLLs of these sizes here and also on Windows Server 2022's copies of the
+# candidates, none of which has a load config at all (that bit was the test
+# until 2026-12-19, and the x64 beacon did not start on that system). That
+# is three on x64 (msvcr100.dll, in the list until then, is not in System32
+# here, fhuxpresentation.dll, tried for a day, is a 32-bit file there, and
+# AuthFWSnapin.dll, in the x86 list from the start, has a page no section
+# backs at +0x1000 - nothing can commit it in a mapping).
 HOSTS = {
     "x64": [("UIRibbonRes.dll", 0x0CE000), ("shellstyle.dll", 0x11C000),
             ("spwizimg.dll", 0x598000)],
